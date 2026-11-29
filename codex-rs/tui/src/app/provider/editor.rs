@@ -299,14 +299,10 @@ impl Renderable for ProviderForm {
     }
 
     fn cursor_style(&self, _area: Rect) -> SetCursorStyle {
-        if self
-            .active_input()
-            .is_some_and(|input| input.editor().uses_vim_insert_cursor())
-        {
-            SetCursorStyle::SteadyBar
-        } else {
-            SetCursorStyle::DefaultUserShape
-        }
+        self.active_input()
+            .map_or(SetCursorStyle::DefaultUserShape, |input| {
+                input.editor().vim_cursor_style()
+            })
     }
 }
 

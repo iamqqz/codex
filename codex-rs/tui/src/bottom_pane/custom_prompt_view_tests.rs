@@ -202,7 +202,7 @@ fn vim_insert_cursor_tracks_mode_and_normal_mode_commands() {
     assert!(view.keymap_contexts().contains(KeymapContext::VimNormal));
     assert!(matches!(
         view.cursor_style(area),
-        crossterm::cursor::SetCursorStyle::DefaultUserShape
+        crossterm::cursor::SetCursorStyle::SteadyBlock
     ));
 
     for key_code in [KeyCode::Enter, KeyCode::Esc] {
@@ -238,6 +238,10 @@ fn vim_insert_cursor_tracks_mode_and_normal_mode_commands() {
     view.handle_key_event(KeyEvent::from(KeyCode::Esc));
     view.handle_key_event(KeyEvent::from(KeyCode::Char('R')));
     assert!(view.prefer_esc_to_handle_key_event());
+    assert!(matches!(
+        view.cursor_style(area),
+        crossterm::cursor::SetCursorStyle::SteadyUnderScore
+    ));
     view.handle_key_event(KeyEvent::from(KeyCode::Char('x')));
     assert_eq!(view.textarea.text(), "renaxe");
     view.handle_key_event(KeyEvent::from(KeyCode::Esc));
