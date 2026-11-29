@@ -91,8 +91,8 @@ impl Renderable for AgentsOverviewView {
 
     fn cursor_style(&self, _area: Rect) -> SetCursorStyle {
         let state = self.state();
-        if state.rename_target.is_some() && state.input.uses_vim_insert_cursor() {
-            SetCursorStyle::SteadyBar
+        if state.rename_target.is_some() {
+            state.input.vim_cursor_style()
         } else {
             SetCursorStyle::DefaultUserShape
         }

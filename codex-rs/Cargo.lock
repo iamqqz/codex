@@ -4791,6 +4791,7 @@ dependencies = [
  "tracing",
  "ts-rs",
  "uuid",
+ "windows-sys 0.61.2",
  "wildmatch",
 ]
 
