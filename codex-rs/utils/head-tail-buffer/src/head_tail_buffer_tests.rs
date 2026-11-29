@@ -89,3 +89,14 @@ fn empty_and_tiny_chunks_have_bounded_metadata() {
     assert_eq!(buf.retained_bytes(), 10);
     assert_eq!(buf.omitted_bytes(), 2);
 }
+
+#[test]
+fn omission_marker_does_not_split_utf8_scalars() {
+    let mut buf = HeadTailBuffer::<8>::default();
+    buf.push_chunk("ab\u{4e2d}cd\u{4e2d}ef".as_bytes());
+
+    let rendered = buf.to_bytes_with_omission_marker();
+    assert!(std::str::from_utf8(&rendered).is_ok());
+    assert!(!String::from_utf8_lossy(&rendered).contains('\u{FFFD}'));
+    assert_eq!(buf.omitted_bytes_for_rendering(), 8);
+}

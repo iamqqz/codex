@@ -72,9 +72,8 @@ impl CustomPromptView {
     pub(super) fn render_picker(&self, area: Rect, buf: &mut Buffer) {
         let areas = self.picker_areas(area);
         Clear.render(area, buf);
-        Block::default()
-            .style(user_message_style())
-            .render(areas.panel, buf);
+        let style = user_message_style();
+        Block::default().style(style).render(areas.panel, buf);
         self.picker_header().render(areas.header, buf);
         if !areas.input.is_empty() {
             let mut state = self.textarea_state.borrow_mut();
@@ -82,7 +81,11 @@ impl CustomPromptView {
             if self.textarea.text().is_empty() {
                 Paragraph::new(self.placeholder.as_str().dim()).render(areas.input, buf);
             }
-            Line::from("›".fg(accent_color())).render(
+            let prompt = self
+                .textarea
+                .vim_prompt_span()
+                .unwrap_or_else(|| "›".fg(accent_color()));
+            Line::from(prompt).render(
                 Rect {
                     x: area.x,
                     width: 1,

@@ -2,14 +2,29 @@
 //!
 //! Windows users frequently run into code pages such as CP1251 or CP866 when invoking commands
 //! through VS Code. Those bytes show up as invalid UTF-8 and used to be replaced with the standard
-//! Unicode replacement character. We now lean on `chardetng` and `encoding_rs` so we can
-//! automatically detect and decode the vast majority of legacy encodings before falling back to
-//! lossy UTF-8 decoding.
+//! Unicode replacement character. We prefer the active Windows console/OEM code page, then use
+//! `chardetng` when that page is unavailable, and decode incrementally with `encoding_rs` so a
+//! scalar split across producer chunks is never destroyed.
 
 use chardetng::EncodingDetector;
+use encoding_rs::BIG5;
+use encoding_rs::CoderResult;
+use encoding_rs::Decoder;
+use encoding_rs::EUC_KR;
 use encoding_rs::Encoding;
+use encoding_rs::GBK;
 use encoding_rs::IBM866;
+use encoding_rs::SHIFT_JIS;
+use encoding_rs::WINDOWS_874;
+use encoding_rs::WINDOWS_1250;
+use encoding_rs::WINDOWS_1251;
 use encoding_rs::WINDOWS_1252;
+use encoding_rs::WINDOWS_1253;
+use encoding_rs::WINDOWS_1254;
+use encoding_rs::WINDOWS_1255;
+use encoding_rs::WINDOWS_1256;
+use encoding_rs::WINDOWS_1257;
+use encoding_rs::WINDOWS_1258;
 use std::time::Duration;
 
 #[derive(Debug, Clone)]
@@ -59,18 +74,179 @@ impl Default for ExecToolCallOutput {
     }
 }
 
-/// Attempts to convert arbitrary bytes to UTF-8 with best-effort encoding detection.
+/// Incremental text decoder for process output.
+///
+/// UTF-8 is preferred because modern shells and tools commonly emit it. An incomplete UTF-8
+/// scalar is retained until the next chunk. If the stream contains bytes that cannot be UTF-8,
+/// the decoder falls back once to the platform output encoding (or `chardetng` when it is
+/// unknown) and keeps that state for the rest of the stream.
+///
+/// Trailing incomplete input is dropped on [`Self::finish`]. A byte boundary must not become a
+/// visible replacement character. Malformed complete sequences are still represented with U+FFFD
+/// by `encoding_rs`.
+pub struct StreamingTextDecoder {
+    pending: Vec<u8>,
+    fallback_encoding: Option<&'static Encoding>,
+    decoder: Option<Decoder>,
+}
+
+impl Default for StreamingTextDecoder {
+    fn default() -> Self {
+        Self {
+            pending: Vec::new(),
+            fallback_encoding: None,
+            decoder: None,
+        }
+    }
+}
+
+impl StreamingTextDecoder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn with_fallback(encoding: &'static Encoding) -> Self {
+        Self {
+            fallback_encoding: Some(encoding),
+            ..Self::default()
+        }
+    }
+
+    /// Decode one producer chunk and return only complete Unicode text.
+    pub fn push(&mut self, bytes: &[u8]) -> String {
+        if bytes.is_empty() {
+            return String::new();
+        }
+        self.pending.extend_from_slice(bytes);
+
+        if self.decoder.is_some() {
+            return self.decode_fallback();
+        }
+
+        match std::str::from_utf8(&self.pending) {
+            Ok(_) => {
+                let text = String::from_utf8(std::mem::take(&mut self.pending))
+                    .expect("the UTF-8 validation above succeeded");
+                text
+            }
+            Err(error) if error.error_len().is_none() => {
+                let complete = error.valid_up_to();
+                let trailing = self.pending.split_off(complete);
+                let text = String::from_utf8(std::mem::replace(&mut self.pending, trailing))
+                    .expect("from_utf8 reported a complete UTF-8 prefix");
+                text
+            }
+            Err(_) => {
+                let fallback = self
+                    .fallback_encoding
+                    .unwrap_or_else(|| choose_fallback_encoding(&self.pending));
+                self.fallback_encoding = Some(fallback);
+                self.decoder = Some(fallback.new_decoder_without_bom_handling());
+                self.decode_fallback()
+            }
+        }
+    }
+
+    /// Flush complete text and discard any scalar left incomplete by the producer.
+    pub fn finish(&mut self) -> String {
+        if self.decoder.is_some() {
+            let text = self.decode_fallback();
+            self.pending.clear();
+            return text;
+        }
+
+        match std::str::from_utf8(&self.pending) {
+            Ok(_) => String::from_utf8(std::mem::take(&mut self.pending))
+                .expect("the UTF-8 validation above succeeded"),
+            Err(error) if error.error_len().is_none() => {
+                let complete = error.valid_up_to();
+                let text = String::from_utf8(self.pending[..complete].to_vec())
+                    .expect("from_utf8 reported a complete UTF-8 prefix");
+                self.pending.clear();
+                text
+            }
+            Err(_) => {
+                let fallback = self
+                    .fallback_encoding
+                    .unwrap_or_else(|| choose_fallback_encoding(&self.pending));
+                self.fallback_encoding = Some(fallback);
+                self.decoder = Some(fallback.new_decoder_without_bom_handling());
+                let text = self.decode_fallback();
+                self.pending.clear();
+                text
+            }
+        }
+    }
+
+    fn decode_fallback(&mut self) -> String {
+        let Self {
+            pending,
+            decoder: Some(decoder),
+            ..
+        } = self
+        else {
+            return String::new();
+        };
+        let mut output = String::new();
+
+        loop {
+            let capacity = decoder
+                .max_utf8_buffer_length(pending.len())
+                .unwrap_or_else(|| pending.len().saturating_mul(4))
+                .max(/*rhs*/ 4);
+            output.reserve(capacity);
+            let (result, read, _) =
+                decoder.decode_to_string(pending, &mut output, /*last*/ false);
+            if read > 0 {
+                pending.drain(..read);
+            }
+            match result {
+                CoderResult::InputEmpty => break,
+                CoderResult::OutputFull => continue,
+            }
+        }
+
+        output
+    }
+}
+
+/// Attempts to convert arbitrary complete bytes to UTF-8 with best-effort encoding detection.
+///
+/// This is the whole-value counterpart to [`StreamingTextDecoder`]. A trailing incomplete scalar
+/// is intentionally ignored so truncation does not manufacture a U+FFFD character.
 pub fn bytes_to_string_smart(bytes: &[u8]) -> String {
     if bytes.is_empty() {
         return String::new();
     }
 
-    if let Ok(utf8_str) = std::str::from_utf8(bytes) {
-        return utf8_str.to_owned();
+    match std::str::from_utf8(bytes) {
+        Ok(text) => return text.to_owned(),
+        Err(error) if error.error_len().is_none() => {
+            return std::str::from_utf8(&bytes[..error.valid_up_to()])
+                .expect("from_utf8 reported a complete UTF-8 prefix")
+                .to_owned();
+        }
+        Err(_) => {}
     }
 
+    if let Some(encoding) = native_legacy_encoding() {
+        let mut decoder = StreamingTextDecoder::with_fallback(encoding);
+        let mut output = decoder.push(bytes);
+        output.push_str(&decoder.finish());
+        return output;
+    }
+
+    bytes_to_string_detected(bytes)
+}
+
+fn bytes_to_string_detected(bytes: &[u8]) -> String {
     let encoding = detect_encoding(bytes);
-    decode_bytes(bytes, encoding)
+    let (decoded, _, had_errors) = encoding.decode(bytes);
+    if had_errors {
+        String::from_utf8_lossy(bytes).into_owned()
+    } else {
+        decoded.into_owned()
+    }
 }
 
 // Windows-1252 reassigns a handful of 0x80-0x9F slots to smart punctuation (curly quotes, dashes,
@@ -115,14 +291,59 @@ fn detect_encoding(bytes: &[u8]) -> &'static Encoding {
     encoding
 }
 
-fn decode_bytes(bytes: &[u8], encoding: &'static Encoding) -> String {
-    let (decoded, _, had_errors) = encoding.decode(bytes);
-
-    if had_errors {
-        return String::from_utf8_lossy(bytes).into_owned();
+fn choose_fallback_encoding(bytes: &[u8]) -> &'static Encoding {
+    if let Some(encoding) = native_legacy_encoding() {
+        return encoding;
     }
+    detect_encoding(bytes)
+}
 
-    decoded.into_owned()
+#[cfg(windows)]
+fn native_legacy_encoding() -> Option<&'static Encoding> {
+    use windows_sys::Win32::Globalization::GetACP;
+    use windows_sys::Win32::Globalization::GetOEMCP;
+    use windows_sys::Win32::System::Console::GetConsoleOutputCP;
+
+    let console_code_page = unsafe { GetConsoleOutputCP() };
+    let code_page = if console_code_page != 0 {
+        console_code_page
+    } else {
+        let oem_code_page = unsafe { GetOEMCP() };
+        if oem_code_page != 0 {
+            oem_code_page
+        } else {
+            unsafe { GetACP() }
+        }
+    };
+    encoding_for_windows_code_page(code_page)
+}
+
+#[cfg(not(windows))]
+fn native_legacy_encoding() -> Option<&'static Encoding> {
+    None
+}
+
+fn encoding_for_windows_code_page(code_page: u32) -> Option<&'static Encoding> {
+    match code_page {
+        // UTF-8 uses the strict path; invalid input should be detected instead of decoded as UTF-8.
+        65001 => None,
+        874 => Some(WINDOWS_874),
+        932 => Some(SHIFT_JIS),
+        936 => Some(GBK),
+        949 => Some(EUC_KR),
+        950 => Some(BIG5),
+        866 => Some(IBM866),
+        1250 => Some(WINDOWS_1250),
+        1251 => Some(WINDOWS_1251),
+        1252 => Some(WINDOWS_1252),
+        1253 => Some(WINDOWS_1253),
+        1254 => Some(WINDOWS_1254),
+        1255 => Some(WINDOWS_1255),
+        1256 => Some(WINDOWS_1256),
+        1257 => Some(WINDOWS_1257),
+        1258 => Some(WINDOWS_1258),
+        _ => None,
+    }
 }
 
 /// Detect whether the byte stream looks like Windows-1252 “smart punctuation” wrapped around

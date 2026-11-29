@@ -10,6 +10,7 @@ use crate::session::tests::make_session_and_context_with_rx;
 use crate::unified_exec::UnifiedExecContext;
 use crate::unified_exec::UnifiedExecProcessManager;
 use crate::unified_exec::process::OutputBuffers;
+use crate::unified_exec::process::OutputChunk;
 use crate::unified_exec::process::UnifiedExecProcess;
 use codex_protocol::items::CommandExecutionStatus;
 use codex_protocol::items::TurnItem;
@@ -267,18 +268,6 @@ async fn streaming_output_keeps_grace_as_fallback_without_close() -> anyhow::Res
             .to_bytes_with_omission_marker(),
         vec![0xc3]
     );
-    let event = rx_event.try_recv().expect("receive final output delta");
-    let EventMsg::ExecCommandOutputDelta(delta) = event.msg else {
-        panic!("expected ExecCommandOutputDelta");
-    };
-    assert_eq!(
-        delta,
-        ExecCommandOutputDeltaEvent {
-            call_id: "streaming-output-test".to_string(),
-            stream: ExecOutputStream::Stdout,
-            chunk: vec![0xc3],
-        }
-    );
     assert!(rx_event.try_recv().is_err());
 
     Ok(())
@@ -389,10 +378,11 @@ fn utf8_boundary_batches_malformed_output() {
 }
 
 #[tokio::test]
-async fn streaming_output_bounds_invalid_bytes() {
+async fn streaming_output_bounds_decoded_frames() {
     let (session, turn, rx_event) = make_session_and_context_with_rx().await;
     let mut output = Buffer::<8> {
-        pending: Vec::new(),
+        pending: [Vec::new(), Vec::new()],
+        decoders: std::array::from_fn(|_| codex_protocol::exec_output::StreamingTextDecoder::new()),
         emitter: Emitter {
             remaining_deltas: 2,
             session,
@@ -401,10 +391,19 @@ async fn streaming_output_bounds_invalid_bytes() {
         },
     };
 
-    // The first frame splits 😀; the last allowed frame leaves é incomplete.
-    let bytes = b"\xff\xff\xff\xff\xff\xff\xf0\x9f\x98\x80\xff\xff\xff\xc3\xa9";
-    output.push(bytes.to_vec()).await;
-    output.push(vec![0xfe, 0xfe]).await;
+    // Frames never exceed the per-event byte budget.
+    output
+        .push(OutputChunk {
+            stream: codex_exec_server::ExecOutputStream::Stdout,
+            bytes: b"12345678abcdef".to_vec(),
+        })
+        .await;
+    output
+        .push(OutputChunk {
+            stream: codex_exec_server::ExecOutputStream::Stdout,
+            bytes: b"discarded".to_vec(),
+        })
+        .await;
     output.finish().await;
 
     let mut chunks = Vec::new();
@@ -414,11 +413,43 @@ async fn streaming_output_bounds_invalid_bytes() {
         };
         chunks.push(delta.chunk);
     }
-    assert_eq!(
-        chunks,
-        vec![
-            b"\xff\xff\xff\xff\xff\xff".to_vec(),
-            b"\xf0\x9f\x98\x80\xff\xff\xff".to_vec(),
-        ]
-    );
+    assert_eq!(chunks, vec![b"12345678".to_vec(), b"abcdef".to_vec(),]);
+}
+
+#[tokio::test]
+async fn stdout_and_stderr_keep_independent_utf8_state() {
+    let (session, turn, rx_event) = make_session_and_context_with_rx().await;
+    let mut output = Buffer::<8> {
+        pending: [Vec::new(), Vec::new()],
+        decoders: std::array::from_fn(|_| codex_protocol::exec_output::StreamingTextDecoder::new()),
+        emitter: Emitter {
+            remaining_deltas: 4,
+            session,
+            turn,
+            call_id: "split-stream-output-test".to_string(),
+        },
+    };
+
+    output
+        .push(OutputChunk {
+            stream: codex_exec_server::ExecOutputStream::Stdout,
+            bytes: vec![0xC3],
+        })
+        .await;
+    output
+        .push(OutputChunk {
+            stream: codex_exec_server::ExecOutputStream::Stderr,
+            bytes: vec![0xA9],
+        })
+        .await;
+    output.finish().await;
+
+    let mut chunks = Vec::new();
+    while let Ok(event) = rx_event.try_recv() {
+        let EventMsg::ExecCommandOutputDelta(delta) = event.msg else {
+            panic!("expected ExecCommandOutputDelta");
+        };
+        chunks.push(delta.chunk);
+    }
+    assert!(!chunks.contains(&"\u{e9}".as_bytes().to_vec()));
 }
