@@ -21,6 +21,7 @@ use codex_exec_server::StartedExecProcess;
 use codex_exec_server::WriteStatus;
 use codex_protocol::exec_output::ExecToolCallOutput;
 use codex_protocol::exec_output::StreamOutput;
+use codex_protocol::exec_output::bytes_to_string_smart;
 use codex_protocol::protocol::TruncationPolicy;
 use codex_sandboxing::SandboxType;
 use codex_sandboxing::is_likely_sandbox_denied;
@@ -46,6 +47,12 @@ const REMOTE_OUTPUT_DRAIN_GRACE: Duration = Duration::from_secs(5);
 pub(crate) struct OutputBuffers<const MAX_BYTES: usize = UNIFIED_EXEC_OUTPUT_MAX_BYTES> {
     pub(super) pending: HeadTailBuffer<MAX_BYTES>,
     pub(super) transcript: HeadTailBuffer<MAX_BYTES>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct OutputChunk {
+    pub(super) stream: ExecOutputStream,
+    pub(super) bytes: Vec<u8>,
 }
 
 impl<const MAX_BYTES: usize> OutputBuffers<MAX_BYTES> {
@@ -99,7 +106,7 @@ enum ProcessHandle {
 /// processes.
 pub(crate) struct UnifiedExecProcess {
     process_handle: ProcessHandle,
-    output_tx: broadcast::Sender<Vec<u8>>,
+    output_tx: broadcast::Sender<OutputChunk>,
     output: OutputHandles,
     output_drained: Arc<Notify>,
     interaction_lock: Arc<Mutex<()>>,
@@ -188,7 +195,7 @@ impl UnifiedExecProcess {
         &self.output
     }
 
-    pub(super) fn output_receiver(&self) -> tokio::sync::broadcast::Receiver<Vec<u8>> {
+    pub(super) fn output_receiver(&self) -> tokio::sync::broadcast::Receiver<OutputChunk> {
         self.output_tx.subscribe()
     }
 
@@ -291,7 +298,7 @@ impl UnifiedExecProcess {
 
     async fn snapshot_output(&self) -> Vec<u8> {
         let guard = self.output.output_buffer.lock().await;
-        guard.pending.to_bytes()
+        guard.pending.to_bytes_with_omission_marker()
     }
 
     pub(crate) fn sandbox_type(&self) -> Option<SandboxType> {
@@ -321,7 +328,7 @@ impl UnifiedExecProcess {
         }
 
         let aggregated = self.snapshot_output().await;
-        let aggregated_text = String::from_utf8_lossy(&aggregated);
+        let aggregated_text = bytes_to_string_smart(&aggregated);
         self.check_for_sandbox_denial_with_text(aggregated_text.as_ref())
             .await?;
 
@@ -464,7 +471,7 @@ impl UnifiedExecProcess {
         started: StartedExecProcess,
         output_drain_policy: OutputDrainPolicy,
         output_handles: OutputHandles,
-        output_tx: broadcast::Sender<Vec<u8>>,
+        output_tx: broadcast::Sender<OutputChunk>,
         state_tx: watch::Sender<ProcessState>,
         interaction_lock: Arc<Mutex<()>>,
     ) -> JoinHandle<()> {
@@ -572,7 +579,10 @@ impl UnifiedExecProcess {
                         let mut guard = output_buffer.lock().await;
                         guard.push_chunk(chunk.stream, &bytes);
                         drop(guard);
-                        let _ = output_tx.send(bytes);
+                        let _ = output_tx.send(OutputChunk {
+                            stream: chunk.stream,
+                            bytes,
+                        });
                         output_notify.notify_waiters();
                     }
                     last_seq = last_seq.max(next_seq.saturating_sub(1));
@@ -618,7 +628,10 @@ impl UnifiedExecProcess {
                         let mut guard = output_buffer.lock().await;
                         guard.push_chunk(chunk.stream, &bytes);
                         drop(guard);
-                        let _ = output_tx.send(bytes);
+                        let _ = output_tx.send(OutputChunk {
+                            stream: chunk.stream,
+                            bytes,
+                        });
                         output_notify.notify_waiters();
                     }
                     ExecProcessEvent::Exited {
@@ -669,7 +682,7 @@ impl UnifiedExecProcess {
         mut stdout: tokio::sync::mpsc::Receiver<Vec<u8>>,
         mut stderr: tokio::sync::mpsc::Receiver<Vec<u8>>,
         output_handles: OutputHandles,
-        output_tx: broadcast::Sender<Vec<u8>>,
+        output_tx: broadcast::Sender<OutputChunk>,
     ) -> JoinHandle<()> {
         let OutputHandles {
             output_buffer,
@@ -692,7 +705,10 @@ impl UnifiedExecProcess {
                 };
                 if let Some(chunk) = chunk {
                     output_buffer.lock().await.push_chunk(stream, &chunk);
-                    let _ = output_tx.send(chunk);
+                    let _ = output_tx.send(OutputChunk {
+                        stream,
+                        bytes: chunk,
+                    });
                     output_notify.notify_waiters();
                 } else if stream == ExecOutputStream::Stdout {
                     stdout_open = false;

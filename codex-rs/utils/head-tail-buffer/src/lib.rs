@@ -28,6 +28,17 @@ impl<const MAX_BYTES: usize> HeadTailBuffer<MAX_BYTES> {
         self.omitted_bytes
     }
 
+    /// Bytes omitted from the rendered text, including partial scalars removed from the edges.
+    pub fn omitted_bytes_for_rendering(&self) -> usize {
+        if self.omitted_bytes == 0 {
+            return 0;
+        }
+        let (head_end, tail_start) = self.utf8_safe_retained_edges();
+        self.omitted_bytes
+            .saturating_add(self.head.len().saturating_sub(head_end))
+            .saturating_add(tail_start)
+    }
+
     /// Total bytes observed by the buffer, including bytes omitted by the cap.
     pub fn total_bytes(&self) -> usize {
         self.retained_bytes().saturating_add(self.omitted_bytes)
@@ -104,19 +115,41 @@ impl<const MAX_BYTES: usize> HeadTailBuffer<MAX_BYTES> {
             return self.to_bytes();
         }
 
-        let marker = format_output_omission_marker(self.omitted_bytes);
+        let (head_end, tail_start) = self.utf8_safe_retained_edges();
+        let omitted_bytes = self.omitted_bytes_for_rendering();
+        let marker = format_output_omission_marker(omitted_bytes);
         let marker_delimiter_bytes = 2;
         let mut out = Vec::with_capacity(
-            self.retained_bytes()
+            head_end
+                .saturating_add(self.tail.len().saturating_sub(tail_start))
                 .saturating_add(marker.len())
                 .saturating_add(marker_delimiter_bytes),
         );
-        out.extend_from_slice(&self.head);
+        out.extend_from_slice(&self.head[..head_end]);
         out.push(b'\n');
         out.extend_from_slice(marker.as_bytes());
         out.push(b'\n');
-        out.extend(self.tail.iter().copied());
+        out.extend(self.tail.iter().copied().skip(tail_start));
         out
+    }
+
+    /// Return retained edges that can be rendered without a UTF-8 scalar crossing the omission.
+    ///
+    /// If the retained head ends with an incomplete scalar, that suffix is omitted. If the tail
+    /// starts with continuation bytes, those bytes are omitted as well. Invalid non-UTF-8 streams
+    /// are left untouched so their configured legacy decoder can handle the original bytes.
+    fn utf8_safe_retained_edges(&self) -> (usize, usize) {
+        let head_end = match std::str::from_utf8(&self.head) {
+            Ok(_) => self.head.len(),
+            Err(error) if error.error_len().is_none() => error.valid_up_to(),
+            Err(_) => return (self.head.len(), 0),
+        };
+        let tail_start = self
+            .tail
+            .iter()
+            .take_while(|byte| (**byte & 0xC0) == 0x80)
+            .count();
+        (head_end, tail_start)
     }
 
     /// Append a later buffer with the same budget. This preserves the summary
