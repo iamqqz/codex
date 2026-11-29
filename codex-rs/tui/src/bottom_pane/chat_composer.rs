@@ -64,6 +64,8 @@
 //! Fresh Vim drafts start in Insert; Normal `/` and `?` search the composer.
 //! On an empty draft, a standalone Normal `/` enters Insert and opens command completion.
 //! Backspace on an empty Vim search query cancels search and any pending operator.
+//! Vim mode also turns the prompt into a mode-colored badge and selects a matching terminal cursor
+//! shape so modality is visible without reading the footer.
 //!
 //! # Completion and Popup Dismissal
 //!
@@ -4696,11 +4698,7 @@ impl Renderable for ChatComposer {
     }
 
     fn cursor_style(&self, _area: Rect) -> crossterm::cursor::SetCursorStyle {
-        if self.draft.textarea.uses_vim_insert_cursor() {
-            crossterm::cursor::SetCursorStyle::SteadyBar
-        } else {
-            crossterm::cursor::SetCursorStyle::DefaultUserShape
-        }
+        self.draft.textarea.vim_cursor_style()
     }
 
     fn desired_height(&self, width: u16) -> u16 {
@@ -4925,7 +4923,8 @@ impl ChatComposer {
         let style = user_message_style();
         let mut block = Block::default().style(style);
         // Mark the padding without guessing a fill that could hide the terminal's cursor.
-        if style.bg.is_none() && !textarea_rect.is_empty() {
+        if !self.draft.textarea.is_vim_enabled() && style.bg.is_none() && !textarea_rect.is_empty()
+        {
             let gray = crate::terminal_palette::best_color((128, 128, 128));
             if gray != Color::Reset {
                 block = block
@@ -4962,6 +4961,8 @@ impl ChatComposer {
             let prompt = if self.draft.input_enabled {
                 if self.draft.is_bash_mode {
                     Span::from("!").light_red().bold()
+                } else if let Some(vim_mode) = self.draft.textarea.vim_prompt_span() {
+                    vim_mode
                 } else if self.luna_reserve_active {
                     // Reserve keeps one arrow at every reasoning effort; only its foreground changes.
                     "›"
@@ -6682,7 +6683,7 @@ mod tests {
     }
 
     #[test]
-    fn vim_insert_uses_bar_cursor_style() {
+    fn vim_modes_use_distinct_cursor_styles() {
         use crate::render::renderable::Renderable;
         use crossterm::cursor::SetCursorStyle;
         use crossterm::event::KeyCode;
@@ -6707,21 +6708,64 @@ mod tests {
         };
         let default = style_output(SetCursorStyle::DefaultUserShape);
         let steady_bar = style_output(SetCursorStyle::SteadyBar);
+        let steady_block = style_output(SetCursorStyle::SteadyBlock);
+        let steady_underline = style_output(SetCursorStyle::SteadyUnderScore);
 
         assert_eq!(style_output(composer.cursor_style(area)), default,);
 
         composer.set_vim_enabled(/*enabled*/ true);
-        assert_eq!(style_output(composer.cursor_style(area)), default,);
+        assert_eq!(style_output(composer.cursor_style(area)), steady_block,);
 
         composer.handle_key_event(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
         composer.set_text_content("hey".to_string(), Vec::new(), Vec::new());
         assert_eq!(style_output(composer.cursor_style(area)), steady_bar);
 
         composer.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-        assert_eq!(style_output(composer.cursor_style(area)), default,);
+        assert_eq!(style_output(composer.cursor_style(area)), steady_block,);
 
         composer.handle_key_event(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::NONE));
-        assert_eq!(style_output(composer.cursor_style(area)), default,);
+        assert_eq!(style_output(composer.cursor_style(area)), steady_underline,);
+    }
+
+    #[test]
+    fn vim_modes_style_the_prompt_badge() {
+        use crate::render::renderable::Renderable;
+        use crossterm::event::KeyCode;
+        use crossterm::event::KeyEvent;
+        use crossterm::event::KeyModifiers;
+
+        let (mut composer, _rx) = new_test_composer();
+        let area = Rect::new(0, 0, 80, 10);
+        let render_mode = |composer: &ChatComposer| {
+            let mut buf = Buffer::empty(area);
+            composer.render(area, &mut buf);
+            let layout = composer.layout_with_options(area, ComposerRenderOptions::default());
+            let prompt_x = layout.textarea.x - LIVE_PREFIX_COLS;
+            (
+                buf[(prompt_x, layout.textarea.y)].style().fg,
+                buf[(prompt_x, layout.textarea.y)].style().bg,
+                buf[(prompt_x, layout.textarea.y)].symbol().to_string(),
+            )
+        };
+
+        composer.set_vim_enabled(/*enabled*/ true);
+        assert_eq!(
+            render_mode(&composer),
+            (Some(Color::Black), Some(Color::Magenta), "›".to_string(),)
+        );
+
+        composer.handle_key_event(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
+        assert_eq!(
+            render_mode(&composer),
+            (Some(Color::Black), Some(Color::Green), "›".to_string(),)
+        );
+
+        composer.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        composer.handle_key_event(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::NONE));
+        assert_eq!(
+            render_mode(&composer),
+            (Some(Color::Black), Some(Color::Cyan), "›".to_string(),)
+        );
     }
 
     #[test]
