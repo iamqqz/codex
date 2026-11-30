@@ -120,16 +120,19 @@ Standard release binaries land in `target/release/codex.exe`; quick-release bina
 
 ## Current Local Artifact
 
-- Binary: `dist/codex.exe`
-- Source baseline: `main@8b2a4a40a9fd10b7371ceaaf4d9b3d2cdcdef4df`
-- Built: 2026-11-29
-- Size: 378,432,512 bytes
-- SHA-256: `CA1A081FA0C13288AAC971E03ACC3EC03824AA219B315D985CF119549EF140E7`
+- Package: `dist/codex-qqz-stable-0.172.0-3d86e43b-imefix-20261130-full.zip`
+- Package SHA-256: `AD412FBC5ED5E45DF05141382CB5359E61DECBC695CA87AD408519AAC71386E6`
+- Source baseline: `rust-v0.172.0@3d86e43b` plus `custom/stable-0.172.0@7855284b`
+- Built: 2026-11-30
+- `bin/codex.exe` size: 468,027,904 bytes
+- `bin/codex.exe` SHA-256: `AA60CF90218C53570CFAE7FD7A3E392B6716F7F9A9D3D5594B0650A9FD3239A5`
 
-The binary can be run directly:
+The package binary can be run directly after extraction:
 
 ```powershell
-E:\github\codex_qqz\dist\codex.exe --version
+New-Item -ItemType Directory -Force E:\github\codex_qqz\dist\imefix-check | Out-Null
+tar -xf E:\github\codex_qqz\dist\codex-qqz-stable-0.172.0-3d86e43b-imefix-20261130-full.zip -C E:\github\codex_qqz\dist\imefix-check
+E:\github\codex_qqz\dist\imefix-check\bin\codex.exe --version
 ```
 
 For an npm installation, the JavaScript launcher resolves the native executable from
