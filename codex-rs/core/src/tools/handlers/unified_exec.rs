@@ -3,6 +3,8 @@ use crate::sandboxing::SandboxPermissions;
 use crate::session::turn_context::TurnEnvironment;
 use crate::shell::Shell;
 use crate::shell::ShellInvocation;
+#[cfg(windows)]
+use crate::shell::ShellType;
 use crate::shell::get_shell_by_model_provided_path;
 use crate::tools::context::ToolEnvironments;
 use crate::tools::context::ToolInvocation;
@@ -168,6 +170,17 @@ pub(crate) fn get_command(
         .as_ref()
         .map(|shell_str| get_shell_by_model_provided_path(&PathBuf::from(shell_str)))
         .unwrap_or_else(|| session_shell.as_ref().clone());
+    #[cfg(windows)]
+    if shell.shell_type == ShellType::Bash
+        && session_shell.shell_type == ShellType::PowerShell
+        && looks_like_powershell_script(&args.cmd)
+    {
+        return Err(
+            "`cmd` uses PowerShell syntax but `shell` requests Bash. Omit `shell` to use the \
+             default PowerShell, or set `shell` to `powershell`."
+                .to_string(),
+        );
+    }
     Ok(ResolvedCommand {
         command: shell.derive_exec_args(&args.cmd, use_login_shell),
         shell: ShellInvocation {
@@ -175,6 +188,24 @@ pub(crate) fn get_command(
             use_login_shell,
         },
     })
+}
+
+#[cfg(windows)]
+fn looks_like_powershell_script(command: &str) -> bool {
+    let command = command.trim_start();
+    command.starts_with('$')
+        || ["Get-", "Set-", "New-", "Remove-", "Test-"]
+            .iter()
+            .any(|prefix| command.starts_with(prefix))
+        || [
+            "| Select-Object",
+            "| Where-Object",
+            "| ForEach-Object",
+            "| Format-Table",
+            "| Format-List",
+        ]
+        .iter()
+        .any(|marker| command.contains(marker))
 }
 
 #[cfg(test)]

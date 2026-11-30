@@ -96,6 +96,37 @@ fn streaming_decoder_preserves_split_cp936_scalars() {
 }
 
 #[test]
+fn smart_decoding_recognizes_utf16le_with_bom() {
+    let text = "\u{62d2}\u{7edd}\u{8bbf}\u{95ee}\u{3002}";
+    let mut bytes = vec![0xFF, 0xFE];
+    bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+
+    assert_eq!(bytes_to_string_smart(&bytes), text);
+}
+
+#[test]
+fn smart_decoding_recognizes_bomless_utf16le_wsl_diagnostic() {
+    let text = "\x1b[?9001h\x1b[2J\x1b[H\u{62d2}\u{7edd}\u{8bbf}\u{95ee}\u{3002}\r\n\
+\u{9519}\u{8bef}\u{4ee3}\u{7801}\u{ff1a} Bash/E_ACCESSDENIED\r\n";
+    let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+
+    assert_eq!(bytes_to_string_smart(&bytes), text);
+}
+
+#[test]
+fn streaming_decoder_preserves_utf16le_scalars_split_across_chunks() {
+    let text = "OK\r\n\u{62d2}\u{7edd}\u{8bbf}\u{95ee}\u{3002} Bash/E_ACCESSDENIED";
+    let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let split = 13;
+    let mut decoder = StreamingTextDecoder::new();
+    let mut output = decoder.push(&bytes[..split]);
+    output.push_str(&decoder.push(&bytes[split..]));
+    output.push_str(&decoder.finish());
+
+    assert_eq!(output, text);
+}
+
+#[test]
 fn windows_code_page_maps_to_exact_encoding() {
     assert_eq!(super::encoding_for_windows_code_page(936), Some(GBK));
     assert_eq!(
