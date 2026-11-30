@@ -324,7 +324,7 @@ impl TranscriptView {
     ) {
         if self.turn_details.is_some() != enabled {
             self.selection = None;
-            self.select_mode = None;
+            self.take_select_mode();
             self.copy_mode = None;
             self.disclosure.focused = None;
             self.live_key = None;

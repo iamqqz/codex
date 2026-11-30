@@ -40,6 +40,8 @@ enum ImeMode {
 enum Request {
     EnterInsert,
     LeaveInsert,
+    StartSelection,
+    EndSelection,
     Restore,
 }
 
@@ -85,6 +87,18 @@ pub(crate) fn sync(previous: VimComposerPhase, current: VimComposerPhase) {
     let Some(request) = request_for(previous, current) else {
         return;
     };
+    send(request);
+}
+
+pub(crate) fn start_selection() {
+    send(Request::StartSelection);
+}
+
+pub(crate) fn end_selection() {
+    send(Request::EndSelection);
+}
+
+fn send(request: Request) {
     let Some(sender) = sender() else {
         return;
     };
@@ -119,16 +133,47 @@ fn request_for(previous: VimComposerPhase, current: VimComposerPhase) -> Option<
 
 fn run_worker(config: DaemonConfig, receiver: mpsc::Receiver<Request>) {
     let mut previous_insert_mode = None;
+    let mut selection_active = false;
+    let mut selection_previous_mode = None;
     let mut phase = WorkerPhase::Disabled;
     while let Ok(request) = receiver.recv() {
-        if !transition_is_new(&mut phase, request) {
-            log_event(format!(
-                "ignored duplicate request {request:?} in phase {phase:?}"
-            ));
-            continue;
-        }
         match request {
+            Request::StartSelection => {
+                if selection_active {
+                    log_event("ignored duplicate StartSelection".to_string());
+                    continue;
+                }
+                selection_active = true;
+                let captured = set_english_and_capture_previous(&config);
+                if captured.is_some() {
+                    selection_previous_mode = captured;
+                }
+                log_event(format!(
+                    "start-selection captured={selection_previous_mode:?} phase={phase:?}"
+                ));
+            }
+            Request::EndSelection => {
+                if !selection_active {
+                    log_event("ignored EndSelection without StartSelection".to_string());
+                    continue;
+                }
+                selection_active = false;
+                if let Some(mode) = selection_previous_mode.take() {
+                    let restored = set_mode(&config, mode);
+                    log_event(format!(
+                        "end-selection requested={mode:?} restored={restored} phase={phase:?}"
+                    ));
+                } else {
+                    log_event(format!("end-selection has no saved mode phase={phase:?}"));
+                }
+            }
             Request::LeaveInsert => {
+                if !transition_is_new(&mut phase, request) {
+                    log_event(format!(
+                        "ignored duplicate request {request:?} in phase {phase:?}"
+                    ));
+                    continue;
+                }
                 let captured = set_english_and_capture_previous(&config);
                 if captured.is_some() {
                     previous_insert_mode = captured;
@@ -138,6 +183,12 @@ fn run_worker(config: DaemonConfig, receiver: mpsc::Receiver<Request>) {
                 ));
             }
             Request::EnterInsert | Request::Restore => {
+                if !transition_is_new(&mut phase, request) {
+                    log_event(format!(
+                        "ignored duplicate request {request:?} in phase {phase:?}"
+                    ));
+                    continue;
+                }
                 if let Some(mode) = previous_insert_mode {
                     let restored = set_mode(&config, mode);
                     log_event(format!(
@@ -156,6 +207,7 @@ fn transition_is_new(phase: &mut WorkerPhase, request: Request) -> bool {
         Request::EnterInsert => WorkerPhase::Insert,
         Request::LeaveInsert => WorkerPhase::Normal,
         Request::Restore => WorkerPhase::Disabled,
+        Request::StartSelection | Request::EndSelection => return false,
     };
     if *phase == next {
         return false;
@@ -294,12 +346,14 @@ mod tests {
     use super::VimComposerPhase;
     use super::WorkerPhase;
     use super::request_for;
+    use super::run_worker;
     use super::set_english_and_capture_previous;
     use super::transition_is_new;
     use std::io::BufRead;
     use std::io::BufReader;
     use std::io::Write;
     use std::net::TcpListener;
+    use std::sync::mpsc;
 
     #[test]
     fn phase_transitions_drive_save_and_restore_requests() {
@@ -363,5 +417,73 @@ mod tests {
         assert!(!transition_is_new(&mut phase, Request::EnterInsert));
         assert!(transition_is_new(&mut phase, Request::LeaveInsert));
         assert!(transition_is_new(&mut phase, Request::Restore));
+    }
+
+    #[test]
+    fn selection_captures_once_and_restores_its_entry_mode() {
+        for (initial_mode, expected_mode) in [("zh", ImeMode::Chinese), ("en", ImeMode::English)] {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind fake daemon");
+            let port = listener.local_addr().expect("fake daemon address").port();
+            let server = std::thread::spawn(move || {
+                serve_selection_start(&listener, initial_mode);
+                serve_selection_end(&listener, expected_mode);
+            });
+
+            let config = DaemonConfig {
+                host: "127.0.0.1".to_string(),
+                port,
+                token: String::new(),
+            };
+            let (sender, receiver) = mpsc::channel();
+            sender
+                .send(Request::StartSelection)
+                .expect("start selection");
+            sender
+                .send(Request::StartSelection)
+                .expect("duplicate start");
+            sender.send(Request::EndSelection).expect("end selection");
+            sender.send(Request::EndSelection).expect("duplicate end");
+            drop(sender);
+
+            run_worker(config, receiver);
+            server.join().expect("fake daemon");
+        }
+    }
+
+    fn serve_selection_start(listener: &TcpListener, mode: &str) {
+        let (mut stream, _) = listener.accept().expect("accept start client");
+        let reader = BufReader::new(stream.try_clone().expect("clone start stream"));
+        let mut commands = reader.lines().map_while(Result::ok);
+        assert_eq!(commands.next().as_deref(), Some("PING"));
+        assert_eq!(commands.next().as_deref(), Some("HELLO codex-vim 1"));
+        writeln!(stream, "PONG").expect("write pong");
+        writeln!(stream, "OK ime-qiao 1").expect("write hello response");
+        stream.flush().expect("flush start handshake");
+        assert_eq!(commands.next().as_deref(), Some("GET"));
+        writeln!(stream, "MODE {mode}").expect("write mode");
+        stream.flush().expect("flush mode");
+        assert_eq!(commands.next().as_deref(), Some("SET en"));
+        writeln!(stream, "OK").expect("write set response");
+        stream.flush().expect("flush start response");
+    }
+
+    fn serve_selection_end(listener: &TcpListener, mode: ImeMode) {
+        let (mut stream, _) = listener.accept().expect("accept end client");
+        let reader = BufReader::new(stream.try_clone().expect("clone end stream"));
+        let mut commands = reader.lines().map_while(Result::ok);
+        assert_eq!(commands.next().as_deref(), Some("PING"));
+        assert_eq!(commands.next().as_deref(), Some("HELLO codex-vim 1"));
+        writeln!(stream, "PONG").expect("write pong");
+        writeln!(stream, "OK ime-qiao 1").expect("write hello response");
+        stream.flush().expect("flush end handshake");
+        assert_eq!(
+            commands.next().as_deref(),
+            Some(match mode {
+                ImeMode::Chinese => "SET zh",
+                ImeMode::English => "SET en",
+            })
+        );
+        writeln!(stream, "OK").expect("write restore response");
+        stream.flush().expect("flush restore response");
     }
 }
