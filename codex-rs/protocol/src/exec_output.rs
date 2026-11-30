@@ -4,7 +4,9 @@
 //! through VS Code. Those bytes show up as invalid UTF-8 and used to be replaced with the standard
 //! Unicode replacement character. We prefer the active Windows console/OEM code page, then use
 //! `chardetng` when that page is unavailable, and decode incrementally with `encoding_rs` so a
-//! scalar split across producer chunks is never destroyed.
+//! scalar split across producer chunks is never destroyed. WSL's launcher also emits localized
+//! diagnostics as UTF-16, so its BOM and ASCII-heavy NUL pattern are recognized before fallback
+//! detection can mistake the bytes for a legacy single-byte code page.
 
 use chardetng::EncodingDetector;
 use encoding_rs::BIG5;
@@ -15,6 +17,8 @@ use encoding_rs::Encoding;
 use encoding_rs::GBK;
 use encoding_rs::IBM866;
 use encoding_rs::SHIFT_JIS;
+use encoding_rs::UTF_16BE;
+use encoding_rs::UTF_16LE;
 use encoding_rs::WINDOWS_874;
 use encoding_rs::WINDOWS_1250;
 use encoding_rs::WINDOWS_1251;
@@ -88,6 +92,7 @@ pub struct StreamingTextDecoder {
     pending: Vec<u8>,
     fallback_encoding: Option<&'static Encoding>,
     decoder: Option<Decoder>,
+    initial_probe_complete: bool,
 }
 
 impl Default for StreamingTextDecoder {
@@ -96,6 +101,7 @@ impl Default for StreamingTextDecoder {
             pending: Vec::new(),
             fallback_encoding: None,
             decoder: None,
+            initial_probe_complete: false,
         }
     }
 }
@@ -108,6 +114,7 @@ impl StreamingTextDecoder {
     fn with_fallback(encoding: &'static Encoding) -> Self {
         Self {
             fallback_encoding: Some(encoding),
+            initial_probe_complete: true,
             ..Self::default()
         }
     }
@@ -121,6 +128,16 @@ impl StreamingTextDecoder {
 
         if self.decoder.is_some() {
             return self.decode_fallback();
+        }
+
+        if !self.initial_probe_complete {
+            if self.pending.len() < UTF16_MIN_PROBE_BYTES {
+                return String::new();
+            }
+            if let Some(encoding) = detect_utf16_encoding(&self.pending) {
+                return self.start_decoder(encoding);
+            }
+            self.initial_probe_complete = true;
         }
 
         match std::str::from_utf8(&self.pending) {
@@ -140,9 +157,7 @@ impl StreamingTextDecoder {
                 let fallback = self
                     .fallback_encoding
                     .unwrap_or_else(|| choose_fallback_encoding(&self.pending));
-                self.fallback_encoding = Some(fallback);
-                self.decoder = Some(fallback.new_decoder_without_bom_handling());
-                self.decode_fallback()
+                self.start_decoder(fallback)
             }
         }
     }
@@ -153,6 +168,15 @@ impl StreamingTextDecoder {
             let text = self.decode_fallback();
             self.pending.clear();
             return text;
+        }
+
+        if !self.initial_probe_complete {
+            if let Some(encoding) = detect_utf16_encoding(&self.pending) {
+                let text = self.start_decoder(encoding);
+                self.pending.clear();
+                return text;
+            }
+            self.initial_probe_complete = true;
         }
 
         match std::str::from_utf8(&self.pending) {
@@ -169,13 +193,22 @@ impl StreamingTextDecoder {
                 let fallback = self
                     .fallback_encoding
                     .unwrap_or_else(|| choose_fallback_encoding(&self.pending));
-                self.fallback_encoding = Some(fallback);
-                self.decoder = Some(fallback.new_decoder_without_bom_handling());
-                let text = self.decode_fallback();
+                let text = self.start_decoder(fallback);
                 self.pending.clear();
                 text
             }
         }
+    }
+
+    fn start_decoder(&mut self, encoding: &'static Encoding) -> String {
+        self.fallback_encoding = Some(encoding);
+        self.decoder = Some(if encoding == UTF_16LE || encoding == UTF_16BE {
+            // Let encoding_rs consume a matching BOM. Its absence does not change the selected endian.
+            encoding.new_decoder()
+        } else {
+            encoding.new_decoder_without_bom_handling()
+        });
+        self.decode_fallback()
     }
 
     fn decode_fallback(&mut self) -> String {
@@ -219,6 +252,13 @@ pub fn bytes_to_string_smart(bytes: &[u8]) -> String {
         return String::new();
     }
 
+    if let Some(encoding) = detect_utf16_encoding(bytes) {
+        let mut decoder = StreamingTextDecoder::with_fallback(encoding);
+        let mut output = decoder.push(bytes);
+        output.push_str(&decoder.finish());
+        return output;
+    }
+
     match std::str::from_utf8(bytes) {
         Ok(text) => return text.to_owned(),
         Err(error) if error.error_len().is_none() => {
@@ -237,6 +277,42 @@ pub fn bytes_to_string_smart(bytes: &[u8]) -> String {
     }
 
     bytes_to_string_detected(bytes)
+}
+
+const UTF16_MIN_PROBE_BYTES: usize = 8;
+const UTF16_MAX_PROBE_BYTES: usize = 128;
+
+fn detect_utf16_encoding(bytes: &[u8]) -> Option<&'static Encoding> {
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        return Some(UTF_16LE);
+    }
+    if bytes.starts_with(&[0xFE, 0xFF]) {
+        return Some(UTF_16BE);
+    }
+    if bytes.len() < UTF16_MIN_PROBE_BYTES {
+        return None;
+    }
+
+    let sample = &bytes[..bytes.len().min(UTF16_MAX_PROBE_BYTES)];
+    let code_units = sample.len() / 2;
+    let even_nuls = sample.iter().step_by(2).filter(|&&byte| byte == 0).count();
+    let odd_nuls = sample
+        .iter()
+        .skip(1)
+        .step_by(2)
+        .filter(|&&byte| byte == 0)
+        .count();
+
+    // BOM-less UTF-16 is common in WSL launcher diagnostics. ASCII characters occupy every other
+    // byte, while valid UTF-8 text almost never has this sustained alternating-NUL pattern.
+    if odd_nuls.saturating_mul(4) >= code_units && even_nuls.saturating_mul(8) <= code_units {
+        Some(UTF_16LE)
+    } else if even_nuls.saturating_mul(4) >= code_units && odd_nuls.saturating_mul(8) <= code_units
+    {
+        Some(UTF_16BE)
+    } else {
+        None
+    }
 }
 
 fn bytes_to_string_detected(bytes: &[u8]) -> String {
