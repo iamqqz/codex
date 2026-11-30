@@ -424,6 +424,8 @@ impl TextArea {
         if !self.vim_enabled {
             VimComposerPhase::Disabled
         } else if matches!(self.vim_mode, VimMode::Insert | VimMode::Replace) {
+            // Replace is text entry for IME purposes. Moving between Insert and Replace must not
+            // reset the remembered input method; Normal is the only command mode that forces English.
             VimComposerPhase::Insert
         } else {
             VimComposerPhase::Normal
@@ -2487,6 +2489,29 @@ mod tests {
         let mut t = TextArea::new();
         t.insert_str(text);
         t
+    }
+
+    #[test]
+    fn vim_ime_groups_text_entry_modes_and_keeps_single_replace_in_normal() {
+        use crossterm::event::KeyCode;
+        use crossterm::event::KeyEvent;
+        use crossterm::event::KeyModifiers;
+
+        let mut t = ta_with("hello");
+        t.set_cursor(0);
+        assert_eq!(t.vim_ime_phase(), VimComposerPhase::Disabled);
+
+        t.set_vim_enabled(/*enabled*/ true);
+        t.input(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::NONE));
+        assert_eq!(t.vim_mode, VimMode::Replace);
+        assert_eq!(t.vim_ime_phase(), VimComposerPhase::Insert);
+
+        t.input(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(t.vim_mode, VimMode::Normal);
+        assert_eq!(t.vim_ime_phase(), VimComposerPhase::Normal);
+
+        t.vim_pending = VimPending::Replace;
+        assert_eq!(t.vim_ime_phase(), VimComposerPhase::Normal);
     }
 
     #[test]
