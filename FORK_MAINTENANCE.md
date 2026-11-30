@@ -1,6 +1,6 @@
 # Fork Maintenance
 
-Last verified: 2026-11-29
+Last verified: 2026-11-30
 
 ## Version Baseline
 
@@ -120,12 +120,13 @@ Standard release binaries land in `target/release/codex.exe`; quick-release bina
 
 ## Current Local Artifact
 
-- Package: `dist/codex-qqz-stable-0.172.0-3d86e43b-imefix-20261130-full.zip`
-- Package SHA-256: `AD412FBC5ED5E45DF05141382CB5359E61DECBC695CA87AD408519AAC71386E6`
-- Source baseline: `rust-v0.172.0@3d86e43b` plus `custom/stable-0.172.0@7855284b`
+- Package: `dist/codex-qqz-stable-0.172.0-3d86e43b-utf16fix-20261130-full.zip`
+- Package SHA-256: `2B75BDDA1D68496F38B33C6505FF2B6391E13C274E962671C709919F5DC9E61E`
+- Source baseline: `rust-v0.172.0@3d86e43b` plus `custom/stable-0.172.0@2e2f06e5`
 - Built: 2026-11-30
-- `bin/codex.exe` size: 468,027,904 bytes
-- `bin/codex.exe` SHA-256: `AA60CF90218C53570CFAE7FD7A3E392B6716F7F9A9D3D5594B0650A9FD3239A5`
+- `bin/codex.exe` size: 468,026,368 bytes
+- `bin/codex.exe` SHA-256: `D4C0D2622C990FDA141667492A54B39A26678D67B7CC3EA23B62D5A22EED6D64`
+- `bin/codex-exec-server.exe` SHA-256: `FD0B9069EC303699ADD6C484C68789929FB9AE6BADB5E857D3FEB2B09AF10348`
 
 The package binary can be run directly after extraction:
 

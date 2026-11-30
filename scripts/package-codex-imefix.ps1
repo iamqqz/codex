@@ -2,7 +2,8 @@
 param(
     [string]$BasePackage = "E:\github\codex_qqz\dist\codex-qqz-stable-0.172.0-3d86e43b-full.zip",
     [string]$CodexExe = "E:\github\codex_qqz\codex-rs\target-cargo-home\build-target\quick-release\codex.exe",
-    [string]$OutputPackage = "E:\github\codex_qqz\dist\codex-qqz-stable-0.172.0-3d86e43b-imefix-20261130-full.zip"
+    [string]$ExecServerExe = "E:\github\codex_qqz\codex-rs\target-cargo-home\build-target\quick-release\codex-exec-server.exe",
+    [string]$OutputPackage = "E:\github\codex_qqz\dist\codex-qqz-stable-0.172.0-3d86e43b-utf16fix-20261130-full.zip"
 )
 
 Set-StrictMode -Version Latest
@@ -19,10 +20,10 @@ function Get-Sha256 {
 }
 
 $expectedBase = "99037E956C117E5A09E96995A8FAD8614E79BE9AD43887C595C71A248097F9C1"
-$expectedCodex = "AA60CF90218C53570CFAE7FD7A3E392B6716F7F9A9D3D5594B0650A9FD3239A5"
-$expectedExecServer = "0689C68809A05C614F4BD7C59F489D58055FED60D51909D936A33CB5E1062BB5"
+$expectedCodex = "D4C0D2622C990FDA141667492A54B39A26678D67B7CC3EA23B62D5A22EED6D64"
+$expectedExecServer = "FD0B9069EC303699ADD6C484C68789929FB9AE6BADB5E857D3FEB2B09AF10348"
 
-foreach ($path in @($BasePackage, $CodexExe)) {
+foreach ($path in @($BasePackage, $CodexExe, $ExecServerExe)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Required file not found: $path"
     }
@@ -36,6 +37,9 @@ if ((Get-Sha256 -Path $BasePackage) -ne $expectedBase) {
 if ((Get-Sha256 -Path $CodexExe) -ne $expectedCodex) {
     throw "New codex.exe hash mismatch."
 }
+if ((Get-Sha256 -Path $ExecServerExe) -ne $expectedExecServer) {
+    throw "New codex-exec-server.exe hash mismatch."
+}
 
 $workRoot = Join-Path (Split-Path -Parent $OutputPackage) (".imefix-package-" + $PID + "-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
 New-Item -ItemType Directory -Force -Path $workRoot | Out-Null
@@ -48,26 +52,27 @@ try {
     }
 
     Copy-Item -LiteralPath $CodexExe -Destination (Join-Path $workRoot "bin\codex.exe") -Force
+    Copy-Item -LiteralPath $ExecServerExe -Destination (Join-Path $workRoot "bin\codex-exec-server.exe") -Force
     $installedExecServer = Join-Path $workRoot "bin\codex-exec-server.exe"
     if ((Get-Sha256 -Path $installedExecServer) -ne $expectedExecServer) {
-        throw "Base package exec-server hash mismatch."
+        throw "Staged exec-server hash mismatch."
     }
 
     $packageJsonPath = Join-Path $workRoot "codex-package.json"
     $packageJson = Get-Content -Raw -LiteralPath $packageJsonPath | ConvertFrom-Json
-    $packageJson.version = "0.172.0-stable.3d86e43b.imefix.qqz.2"
+    $packageJson.version = "0.172.0-stable.3d86e43b.utf16fix.qqz.1"
     $packageJson |
         ConvertTo-Json -Depth 5 |
         Set-Content -LiteralPath $packageJsonPath -Encoding UTF8
 
     $buildInfo = @"
-Codex qqz stable build - IME handshake fix
-===========================================
+Codex qqz stable build - UTF-16 output fix
+==========================================
 
 Upstream tag: rust-v0.172.0
 Upstream annotated tag: fc3036dba44468096953f0e832f3fecd3adc0228
 Upstream commit: 3d86e43b075adeba2193ec5c22ac92f55afd82e6
-Local stable commit: 7855284b6dd7915df4ffe0293e77564cb84756d9
+Local stable commit: 2e2f06e5a738a762033af7f66ac63365bc369024
 Build date: 2026-11-30
 Build profile: quick-release
 
@@ -78,14 +83,18 @@ Local patches:
 - Optional faqiao IME synchronization via CODEX_VIM_IME_SWITCH=1.
 - Harden Vim IME handshake, command acknowledgement, duplicate transition
   suppression, and diagnostic logging.
+- Recognize BOM and BOM-less UTF-16LE/BE process output, including WSL launcher
+  diagnostics, without misclassifying it as a legacy single-byte code page.
+- Reject obvious PowerShell syntax when a Windows command explicitly requests
+  Bash while the default shell is PowerShell.
 - Migration SQL LF rules for stable SQLx checksums.
 
 Binaries:
 - codex.exe
-  SHA-256 AA60CF90218C53570CFAE7FD7A3E392B6716F7F9A9D3D5594B0650A9FD3239A5
+  SHA-256 D4C0D2622C990FDA141667492A54B39A26678D67B7CC3EA23B62D5A22EED6D64
   version codex-cli 0.172.0
 - codex-exec-server.exe
-  SHA-256 0689C68809A05C614F4BD7C59F489D58055FED60D51909D936A33CB5E1062BB5
+  SHA-256 FD0B9069EC303699ADD6C484C68789929FB9AE6BADB5E857D3FEB2B09AF10348
   version codex-exec-server 0.172.0
 - codex-code-mode-host.exe and bundled resources come from the official
   @openai/codex 0.172.0 win32-x64 package.
@@ -96,9 +105,17 @@ Binaries:
     if ((Get-Sha256 -Path $createdBinary) -ne $expectedCodex) {
         throw "Staged codex.exe hash mismatch."
     }
-    & $createdBinary --version
+    $createdExecServer = Join-Path $workRoot "bin\codex-exec-server.exe"
+    if ((Get-Sha256 -Path $createdExecServer) -ne $expectedExecServer) {
+        throw "Staged codex-exec-server.exe hash mismatch."
+    }
+    & $CodexExe --version
     if ($LASTEXITCODE -ne 0) {
-        throw "Staged codex.exe version check failed."
+        throw "codex.exe version check failed."
+    }
+    & $ExecServerExe --version
+    if ($LASTEXITCODE -ne 0) {
+        throw "codex-exec-server.exe version check failed."
     }
 
     Write-Step "Creating release archive"

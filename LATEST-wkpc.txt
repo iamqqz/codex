@@ -1,17 +1,20 @@
 Codex qqz latest package for wkpc
 =================================
 
-Version: 0.172.0-stable.3d86e43b.imefix.qqz.2
+Version: 0.172.0-stable.3d86e43b.utf16fix.qqz.1
 Built: 2026-11-30
-Local archive: dist/codex-qqz-stable-0.172.0-3d86e43b-imefix-20261130-full.zip
+Local stable commit: 2e2f06e5a738a762033af7f66ac63365bc369024
+Local archive: dist/codex-qqz-stable-0.172.0-3d86e43b-utf16fix-20261130-full.zip
 Remote directory: E:\entrust\mypc\codex\stable-0.172.0-qqz
-Archive size: 225424596 bytes
-SHA-256: AD412FBC5ED5E45DF05141382CB5359E61DECBC695CA87AD408519AAC71386E6
-codex.exe SHA-256: AA60CF90218C53570CFAE7FD7A3E392B6716F7F9A9D3D5594B0650A9FD3239A5
+Archive size: 232463507 bytes
+SHA-256: 2B75BDDA1D68496F38B33C6505FF2B6391E13C274E962671C709919F5DC9E61E
+codex.exe SHA-256: D4C0D2622C990FDA141667492A54B39A26678D67B7CC3EA23B62D5A22EED6D64
+codex-exec-server.exe SHA-256: FD0B9069EC303699ADD6C484C68789929FB9AE6BADB5E857D3FEB2B09AF10348
 
-This imefix package supersedes the 2026-11-29 full package. It includes
-verified Vim IME capture/restore, UTF-8 decoding, 0.172.0 exec server, and
-official 0.172.0 code-mode host/resources.
+This package supersedes the imefix package. It keeps the Vim mode visuals,
+IME capture/restore, Windows CP936 streaming decode, and UTF-8-safe truncation.
+It additionally recognizes BOM and BOM-less UTF-16LE/BE WSL diagnostics and
+rejects obvious PowerShell syntax when a command explicitly requests Bash.
 
-The 2026-11-30 local upload attempt was blocked because wkpc no longer
-accepted the client public key. Re-authorize the key before deploying.
+The package is ready for wkpc deployment. Upload still requires wkpc to accept
+the P15 SSH public key.
