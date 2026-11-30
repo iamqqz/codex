@@ -94,6 +94,27 @@ fn test_get_command_respects_explicit_bash_shell() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+#[test]
+fn test_get_command_rejects_powershell_script_with_explicit_bash_shell() -> anyhow::Result<()> {
+    let json = r#"{"cmd": "$lines = Get-Content file.rs", "shell": "bash"}"#;
+    let args: ExecCommandArgs = parse_arguments(json)?;
+    let powershell = get_shell(ShellType::PowerShell).expect("PowerShell should be available");
+
+    let err = get_command(&args, Arc::new(powershell), /*allow_login_shell*/ true)
+        .expect_err("PowerShell syntax with an explicit Bash shell should be rejected");
+
+    assert!(
+        err.contains("uses PowerShell syntax"),
+        "unexpected error: {err}"
+    );
+    assert!(
+        err.contains("shell` to `powershell`"),
+        "unexpected error: {err}"
+    );
+    Ok(())
+}
+
 /// Nested commands must find the first reported tool directory after login startup without duplicating existing entries.
 #[cfg(unix)]
 #[test]
