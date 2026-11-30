@@ -182,6 +182,14 @@ impl Default for TranscriptView {
 }
 
 impl TranscriptView {
+    fn take_select_mode(&mut self) -> Option<SelectMode> {
+        let select_mode = self.select_mode.take();
+        if select_mode.is_some() {
+            crate::vim_ime::end_selection();
+        }
+        select_mode
+    }
+
     pub(crate) fn can_scroll_without_refresh(
         &self,
         cells: &[Arc<dyn HistoryCell>],
@@ -601,7 +609,7 @@ impl TranscriptView {
             return;
         }
         self.selection = None;
-        self.select_mode = None;
+        self.take_select_mode();
         self.copy_mode = None;
         self.release_live_reading();
         self.cache.clear();
@@ -670,7 +678,7 @@ impl TranscriptView {
         self.cancel_beginning();
         self.position = Position::Latest;
         self.selection = None;
-        self.select_mode = None;
+        self.take_select_mode();
         self.copy_mode = None;
         self.release_live_reading();
         self.unseen_activity = false;

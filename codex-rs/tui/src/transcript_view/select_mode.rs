@@ -154,6 +154,7 @@ impl TranscriptView {
             self.accept_search_into_select_mode(cells);
         }
         self.reveal_select_cursor(cells);
+        crate::vim_ime::start_selection();
         true
     }
 
@@ -170,7 +171,7 @@ impl TranscriptView {
 
     /// Leave the mode while retaining its displayed revision at the paused reading position.
     pub(crate) fn end_select_mode(&mut self) {
-        if self.select_mode.take().is_none() {
+        if self.take_select_mode().is_none() {
             return;
         }
         self.cancel_beginning();
