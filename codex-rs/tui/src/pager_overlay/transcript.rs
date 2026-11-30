@@ -298,6 +298,11 @@ impl TranscriptOverlay {
         self.pending_select_mode = true;
     }
 
+    pub(crate) fn end_select_mode(&mut self) {
+        self.pending_select_mode = false;
+        self.view.end_select_mode();
+    }
+
     pub(crate) fn is_search_editing(&self) -> bool {
         self.view.is_search_editing()
     }
@@ -529,6 +534,7 @@ impl TranscriptOverlay {
                 return Some(ViewAction::Changed);
             }
             if self.keymap.close.is_pressed(key) || self.keymap.close_transcript.is_pressed(key) {
+                self.end_select_mode();
                 self.is_done = true;
             }
             return Some(ViewAction::Changed);
