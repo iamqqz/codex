@@ -28,6 +28,7 @@ use codex_network_proxy::PROXY_GIT_SSH_COMMAND_ENV_KEY;
 pub(crate) use codex_network_proxy::is_managed_proxy_env_var;
 pub(crate) use codex_network_proxy::strip_managed_proxy_env;
 use codex_protocol::shell_environment::is_non_inheritable_env_var;
+use codex_shell_command::powershell::wrap_powershell_command_with_utf8_console;
 use codex_shell_command::shell_snapshot::SNAPSHOT_BROKERED_UNSET_ENV_PREFIX;
 use codex_shell_command::shell_snapshot::SNAPSHOT_BROKERED_VALUE_ENV_PREFIX;
 use codex_shell_command::shell_snapshot::build_brokered_credential_exports;
@@ -176,25 +177,31 @@ fn prepare_powershell_command_for_windows_sandbox_with_fallback(
     {
         return command.to_vec();
     }
+    if codex_shell_command::shell_detect::detect_shell_type(Path::new(&command[0]))
+        == Some(ShellType::Cmd)
+    {
+        return command.to_vec();
+    }
 
     let mut command = command.to_vec();
     if !environment_is_remote && let Some(fallback) = find_fallback(Path::new(&command[0])) {
         command[0] = fallback.shell_path.to_string_lossy().to_string();
     }
 
-    if windows_sandbox != WindowsSandboxSelection::Elevated
-        || command[1..]
-            .iter()
-            .any(|arg| arg.eq_ignore_ascii_case("-NoProfile"))
-    {
+    if windows_sandbox != WindowsSandboxSelection::Elevated {
         return command;
     }
 
     // The elevated Windows sandbox runs as a dedicated sandbox account while
     // HOME/USERPROFILE may still point at the real user profile. Loading
     // PowerShell profiles in that mixed context is not a valid login shell.
-    command.insert(1, "-NoProfile".to_string());
-    command
+    if !command[1..]
+        .iter()
+        .any(|arg| arg.eq_ignore_ascii_case("-NoProfile"))
+    {
+        command.insert(1, "-NoProfile".to_string());
+    }
+    wrap_powershell_command_with_utf8_console(&command)
 }
 
 pub(crate) fn prepare_brokered_shell_snapshot_env(
@@ -643,7 +650,33 @@ fn shell_single_quote(input: &str) -> String {
 #[cfg(test)]
 mod prepare_powershell_command_tests {
     use super::*;
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
     use pretty_assertions::assert_eq;
+
+    fn assert_utf8_console_wrapper(
+        command: &[String],
+        expected_prefix: &str,
+        expected_script: &str,
+    ) {
+        assert_eq!(command[0], "cmd.exe");
+        assert_eq!(command[1], "/c");
+        let (prefix, encoded) = command[2]
+            .split_once(" -EncodedCommand ")
+            .expect("wrapper should use -EncodedCommand");
+        assert_eq!(prefix, format!("chcp.com 65001>nul & {expected_prefix}"));
+        let bytes = BASE64_STANDARD
+            .decode(encoded)
+            .expect("valid encoded script");
+        let utf16: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+            .collect();
+        assert_eq!(
+            String::from_utf16(&utf16).expect("UTF-16 script"),
+            expected_script
+        );
+    }
 
     #[test]
     fn inserts_no_profile_for_elevated_windows_sandbox() {
@@ -661,15 +694,23 @@ mod prepare_powershell_command_tests {
             /*environment_is_remote*/ false,
         );
 
-        assert_eq!(
-            rewritten,
-            vec![
-                "powershell.exe".to_string(),
-                "-NoProfile".to_string(),
-                "-Command".to_string(),
-                "Write-Output ok".to_string(),
-            ]
-        );
+        if cfg!(windows) {
+            assert_utf8_console_wrapper(
+                &rewritten,
+                r#""powershell.exe" -NoProfile"#,
+                "Write-Output ok",
+            );
+        } else {
+            assert_eq!(
+                rewritten,
+                vec![
+                    "powershell.exe".to_string(),
+                    "-NoProfile".to_string(),
+                    "-Command".to_string(),
+                    "Write-Output ok".to_string(),
+                ]
+            );
+        }
     }
 
     #[test]
@@ -688,15 +729,23 @@ mod prepare_powershell_command_tests {
             /*environment_is_remote*/ false,
         );
 
-        assert_eq!(
-            rewritten,
-            vec![
-                "powershell.exe".to_string(),
-                "-NoProfile".to_string(),
-                "-EncodedCommand".to_string(),
-                "VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABvAGsA".to_string(),
-            ]
-        );
+        if cfg!(windows) {
+            assert_utf8_console_wrapper(
+                &rewritten,
+                r#""powershell.exe" -NoProfile"#,
+                "Write-Output ok",
+            );
+        } else {
+            assert_eq!(
+                rewritten,
+                vec![
+                    "powershell.exe".to_string(),
+                    "-NoProfile".to_string(),
+                    "-EncodedCommand".to_string(),
+                    "VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABvAGsA".to_string(),
+                ]
+            );
+        }
     }
 
     #[test_case::test_case(WindowsSandboxSelection::Elevated; "elevated")]
@@ -717,7 +766,11 @@ mod prepare_powershell_command_tests {
             /*environment_is_remote*/ false,
         );
 
-        assert_eq!(rewritten, command);
+        if cfg!(windows) && windows_sandbox == WindowsSandboxSelection::Elevated {
+            assert_utf8_console_wrapper(&rewritten, r#""pwsh.exe" -NoProfile"#, "Write-Output ok");
+        } else {
+            assert_eq!(rewritten, command);
+        }
     }
 
     #[test]
@@ -808,13 +861,19 @@ mod prepare_powershell_command_tests {
             },
         );
 
-        assert_eq!(
-            rewritten,
-            vec![fallback_path.to_string_lossy().to_string()]
-                .into_iter()
-                .chain(expected_args.iter().map(std::string::ToString::to_string))
-                .collect::<Vec<_>>()
-        );
+        let expected = vec![fallback_path.to_string_lossy().to_string()]
+            .into_iter()
+            .chain(expected_args.iter().map(std::string::ToString::to_string))
+            .collect::<Vec<_>>();
+        if cfg!(windows) && windows_sandbox == WindowsSandboxSelection::Elevated {
+            assert_utf8_console_wrapper(
+                &rewritten,
+                &format!(r#""{}" -NoProfile"#, fallback_path.display()),
+                "Write-Output ok",
+            );
+        } else {
+            assert_eq!(rewritten, expected);
+        }
     }
 
     #[test_case::test_case(WindowsSandboxSelection::Elevated, &["-NoProfile", "-Command", "Write-Output ok"]; "elevated")]
@@ -847,13 +906,19 @@ mod prepare_powershell_command_tests {
         );
 
         assert!(!discovery_called);
-        assert_eq!(
-            rewritten,
-            vec![command[0].clone()]
-                .into_iter()
-                .chain(expected_args.iter().map(std::string::ToString::to_string))
-                .collect::<Vec<_>>()
-        );
+        let expected = vec![command[0].clone()]
+            .into_iter()
+            .chain(expected_args.iter().map(std::string::ToString::to_string))
+            .collect::<Vec<_>>();
+        if cfg!(windows) && windows_sandbox == WindowsSandboxSelection::Elevated {
+            assert_utf8_console_wrapper(
+                &rewritten,
+                &format!(r#""{}" -NoProfile"#, command[0]),
+                "Write-Output ok",
+            );
+        } else {
+            assert_eq!(rewritten, expected);
+        }
     }
 }
 
