@@ -173,13 +173,21 @@ pub(crate) fn get_command(
     #[cfg(windows)]
     if shell.shell_type == ShellType::Bash
         && session_shell.shell_type == ShellType::PowerShell
-        && looks_like_powershell_script(&args.cmd)
     {
-        return Err(
-            "`cmd` uses PowerShell syntax but `shell` requests Bash. Omit `shell` to use the \
-             default PowerShell, or set `shell` to `powershell`."
-                .to_string(),
-        );
+        if looks_like_windows_native_command(&args.cmd) {
+            return Err(
+                "`cmd` uses a Windows-native executable or path but `shell` requests Bash. Omit \
+                 `shell` to use the default PowerShell, or set `shell` to `powershell`."
+                    .to_string(),
+            );
+        }
+        if looks_like_powershell_script(&args.cmd) {
+            return Err(
+                "`cmd` uses PowerShell syntax but `shell` requests Bash. Omit `shell` to use the \
+                 default PowerShell, or set `shell` to `powershell`."
+                    .to_string(),
+            );
+        }
     }
     Ok(ResolvedCommand {
         command: shell.derive_exec_args(&args.cmd, use_login_shell),
@@ -188,6 +196,49 @@ pub(crate) fn get_command(
             use_login_shell,
         },
     })
+}
+
+#[cfg(windows)]
+fn looks_like_windows_native_command(command: &str) -> bool {
+    let command = command.trim_start_matches('&').trim_start();
+    let mut words = command
+        .split_whitespace()
+        .map(|word| word.trim_matches(|character| character == '"' || character == '\''))
+        .filter(|word| !word.is_empty());
+    let Some(mut executable) = words.next() else {
+        return false;
+    };
+
+    // `call` and `start` wrap the actual Windows executable.
+    if executable.eq_ignore_ascii_case("call") || executable.eq_ignore_ascii_case("start") {
+        let Some(wrapped_executable) = words.next() else {
+            return false;
+        };
+        executable = wrapped_executable;
+    }
+
+    let executable_lower = executable.to_ascii_lowercase();
+    executable.starts_with(r".\")
+        || executable.starts_with(r"..\")
+        || executable.starts_with(r"\\")
+        || is_windows_drive_path(executable)
+        || executable_lower.ends_with(".exe")
+        || executable_lower.ends_with(".cmd")
+        || executable_lower.ends_with(".bat")
+        || executable_lower.ends_with(".ps1")
+        || matches!(
+            executable_lower.as_str(),
+            "cmd" | "powershell" | "pwsh"
+        )
+}
+
+#[cfg(windows)]
+fn is_windows_drive_path(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
 }
 
 #[cfg(windows)]
