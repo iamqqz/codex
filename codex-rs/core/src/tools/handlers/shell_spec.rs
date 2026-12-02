@@ -45,7 +45,13 @@ pub(crate) fn create_exec_command_tool(options: ExecCommandHandlerOptions) -> To
     properties.insert(
         "shell".to_string(),
         JsonSchema::string(Some(
-            "Shell binary to launch. Defaults to the user's default shell.".to_string(),
+            if options.include_windows_shell_guidance {
+                "Shell binary to launch. Omit to use the default PowerShell. Request Bash only \
+                 for deliberately POSIX-only commands; omit it for Windows executables and paths."
+            } else {
+                "Shell binary to launch. Defaults to the user's default shell."
+            }
+            .to_string(),
         )),
     );
     properties.insert(
