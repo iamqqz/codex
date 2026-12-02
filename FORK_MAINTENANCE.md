@@ -53,6 +53,28 @@ git fetch upstream --prune --tags
 
 The fork remains `origin`. `upstream` is read-only and always points at OpenAI's repository.
 
+### CNB fallback mirror
+
+The private CNB mirror is kept as a fallback for periods when GitHub is unreachable from the local
+workstation:
+
+```powershell
+git remote add cnb https://cnb.cool/halvyet/dev/codex.git
+```
+
+As of 2026-12-02 all local branches and the `rust-v0.172.0` tag have been pushed to CNB. CNB does
+not currently pull updates from GitHub automatically; it updates only after a local push from this
+repository:
+
+```powershell
+git fetch origin-ssh --prune --tags
+git push cnb --all
+git push cnb --tags
+```
+
+The CNB remote is a mirror, not a replacement for `origin` or `upstream`. Stable release provenance
+continues to come from `origin-ssh/custom/stable-<version>` and the release gate script.
+
 ## Routine Sync
 
 ```powershell
