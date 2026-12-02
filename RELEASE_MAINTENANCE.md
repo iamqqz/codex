@@ -14,7 +14,7 @@ stable package from `main`, `custom/integration`, a detached checkout, or an unc
 Every package must carry a feature name or qqz build suffix, for example:
 
 ```text
-0.172.0-stable.3d86e43b.elevatedutf8-bashguard-stablebase.qqz.3
+0.172.0-stable.3d86e43b.elevatedutf8-bashguard-stablebase.qqz.4
 ```
 
 The release script records the branch, source commit, base tag/commit, forbidden ref/commit, build

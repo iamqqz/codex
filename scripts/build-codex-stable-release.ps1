@@ -4,10 +4,11 @@ param(
     [string]$ExpectedBranch = "custom/stable-0.172.0",
     [string]$BaseTag = "rust-v0.172.0",
     [string]$ForbiddenRef = "origin/main",
-    [string]$PackageVersion = "0.172.0-stable.3d86e43b.elevatedutf8-bashguard-stablebase.qqz.3",
+    [string]$PackageVersion = "0.172.0-stable.3d86e43b.elevatedutf8-bashguard-stablebase.qqz.4",
+    [string]$CliPackageVersion = "0.172.0-elevatedutf8-bashguard-stablebase.qqz.4",
     [string]$FeatureName = "elevatedutf8-bashguard-stablebase",
     [string]$BasePackage = "E:\github\codex_qqz\dist\codex-qqz-stable-0.172.0-3d86e43b-full.zip",
-    [string]$OutputPackage = "E:\github\codex_qqz\dist\codex-qqz-stable-0.172.0-3d86e43b-elevatedutf8-bashguard-stablebase-qqz3-20261202-full.zip",
+    [string]$OutputPackage = "E:\github\codex_qqz\dist\codex-qqz-stable-0.172.0-3d86e43b-elevatedutf8-bashguard-stablebase-qqz4-20261202-full.zip",
     [string]$CargoExe = "E:\github\codex_qqz\codex-rs\target\rust-toolchain\rustup\toolchains\1.99.1-x86_64-pc-windows-msvc\bin\cargo.exe",
     [string]$RustcExe = "E:\github\codex_qqz\codex-rs\target\rust-toolchain\rustup\toolchains\1.99.1-x86_64-pc-windows-msvc\bin\rustc.exe",
     [string]$CargoHome = "E:\github\codex_qqz\codex-rs\target\rust-toolchain\cargo",
@@ -82,6 +83,9 @@ if (-not (Test-Path -LiteralPath $RepoRoot -PathType Container)) {
 if ($PackageVersion -notmatch "^0\.172\.0-stable\.[0-9a-f]{8}\..+\.qqz\.\d+$") {
     throw "PackageVersion must identify the upstream baseline, feature, and qqz build number: $PackageVersion"
 }
+if ($CliPackageVersion -notmatch "^0\.172\.0-[0-9A-Za-z.-]+\.qqz\.\d+$") {
+    throw "CliPackageVersion must identify the feature and qqz build number: $CliPackageVersion"
+}
 
 $branch = Invoke-GitScalar -Arguments @("rev-parse", "--abbrev-ref", "HEAD")
 if ($branch -ne $ExpectedBranch) {
@@ -112,10 +116,19 @@ $cargoVersion = [regex]::Match(
 if ($cargoVersion -ne "0.172.0") {
     throw "Stable release build refused: workspace version is '$cargoVersion', expected '0.172.0'."
 }
+$cliManifest = Join-Path $RepoRoot "codex-rs\cli\Cargo.toml"
+$declaredCliVersion = [regex]::Match(
+    (Get-Content -Raw -LiteralPath $cliManifest),
+    '(?m)^\[package\]\s+name\s*=\s*"codex-cli"\s+version\s*=\s*"([^"]+)"'
+).Groups[1].Value
+if ($declaredCliVersion -ne $CliPackageVersion) {
+    throw "Stable release build refused: codex-cli version is '$declaredCliVersion', expected '$CliPackageVersion'."
+}
 
 $provenance = [ordered]@{
     schemaVersion = 1
     packageVersion = $PackageVersion
+    cliPackageVersion = $CliPackageVersion
     featureName = $FeatureName
     sourceBranch = $branch
     sourceCommit = $sourceCommit
@@ -241,6 +254,7 @@ Codex qqz stable release
 ========================
 
 Package version: $PackageVersion
+codex-cli version: $CliPackageVersion
 Feature: $FeatureName
 Source branch: $branch
 Source commit: $sourceCommit
@@ -255,7 +269,7 @@ Built at UTC: $builtAt
 Binaries:
 - codex.exe
   SHA-256 $codexHash
-  version codex-cli 0.172.0
+  version codex-cli $CliPackageVersion
 - codex-exec-server.exe
   SHA-256 $execServerHash
   version codex-exec-server 0.172.0
@@ -286,9 +300,9 @@ foreach ($required in @(
     }
 }
 
-& (Join-Path $workRoot "bin\codex.exe") --version
-if ($LASTEXITCODE -ne 0) {
-    throw "codex.exe version check failed."
+$codexVersion = (& (Join-Path $workRoot "bin\codex.exe") --version | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $codexVersion -ne "codex-cli $CliPackageVersion") {
+    throw "codex.exe version check failed: expected 'codex-cli $CliPackageVersion', got '$codexVersion'."
 }
 & (Join-Path $workRoot "bin\codex-exec-server.exe") --version
 if ($LASTEXITCODE -ne 0) {
