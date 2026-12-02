@@ -30,6 +30,20 @@ Create a short topic branch for each upstreamable fix. Rebase those branches ont
 `main` after each sync. Use `custom/integration` only for local builds when multiple patches should
 be tested together.
 
+### Stable release provenance
+
+Never publish a stable package built from `main`, `custom/integration`, a detached checkout, or an
+uncommitted worktree. A stable package must be built from the matching `custom/stable-<version>`
+branch after confirming that the release tag is an ancestor and `origin/main` is not.
+
+The stable branch contains `scripts/build-codex-stable-release.ps1`, which enforces these checks,
+requires a clean worktree, records the actual source commit and base tag in the package, and rejects
+package versions that do not contain a feature name or qqz build suffix. The old
+`package-codex-imefix.ps1` workflow is not a stable-release entry point.
+
+Packages from `custom/integration` are test artifacts only. They must not be deployed to P15 or
+wkpc as stable releases.
+
 ## First-Time Remote Setup
 
 ```powershell
