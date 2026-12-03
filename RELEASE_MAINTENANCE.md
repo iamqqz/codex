@@ -5,16 +5,16 @@ stable package from `main`, `custom/integration`, a detached checkout, or an unc
 
 `scripts/build-codex-stable-release.ps1` enforces the release gate and refuses to continue unless:
 
-- The current branch is `custom/stable-0.172.0`.
+- The current branch is `custom/stable-0.173.0`.
 - The worktree is clean.
-- `HEAD` descends from `rust-v0.172.0`.
+- `HEAD` descends from `rust-v0.173.0`.
 - `origin/main` is not an ancestor of `HEAD`.
-- The workspace package version is `0.172.0`.
+- The workspace package version is `0.173.0`.
 
 Every package must carry a feature name or qqz build suffix, for example:
 
 ```text
-0.172.0-stable.3d86e43b.elevatedutf8-bashguard-stablebase.qqz.4
+0.173.0-stable.fcff6f63.elevatedutf8-bashguard-vimime.qqz.1
 ```
 
 The release script records the branch, source commit, base tag/commit, forbidden ref/commit, build

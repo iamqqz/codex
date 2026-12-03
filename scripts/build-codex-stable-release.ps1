@@ -1,21 +1,21 @@
 [CmdletBinding()]
 param(
     [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
-    [string]$ExpectedBranch = "custom/stable-0.172.0",
-    [string]$BaseTag = "rust-v0.172.0",
+    [string]$ExpectedBranch = "custom/stable-0.173.0",
+    [string]$BaseTag = "rust-v0.173.0",
     [string]$ForbiddenRef = "origin/main",
-    [string]$PackageVersion = "0.172.0-stable.3d86e43b.elevatedutf8-bashguard-stablebase.qqz.4",
-    [string]$CliPackageVersion = "0.172.0-elevatedutf8-bashguard-stablebase.qqz.4",
-    [string]$FeatureName = "elevatedutf8-bashguard-stablebase",
-    [string]$BasePackage = "E:\github\codex_qqz\dist\codex-qqz-stable-0.172.0-3d86e43b-full.zip",
-    [string]$OutputPackage = "E:\github\codex_qqz\dist\codex-qqz-stable-0.172.0-3d86e43b-elevatedutf8-bashguard-stablebase-qqz4-20261202-full.zip",
+    [string]$PackageVersion = "0.173.0-stable.fcff6f63.elevatedutf8-bashguard-vimime.qqz.1",
+    [string]$CliPackageVersion = "0.173.0-elevatedutf8-bashguard-vimime.qqz.1",
+    [string]$FeatureName = "elevatedutf8-bashguard-vimime",
+    [string]$BasePackage = "E:\github\codex_qqz\dist\codex-qqz-stable-0.173.0-fcff6f63-full.zip",
+    [string]$OutputPackage = "E:\github\codex_qqz\dist\codex-qqz-stable-0.173.0-fcff6f63-elevatedutf8-bashguard-vimime-qqz1-20261203-full.zip",
     [string]$CargoExe = "E:\github\codex_qqz\codex-rs\target\rust-toolchain\rustup\toolchains\1.99.1-x86_64-pc-windows-msvc\bin\cargo.exe",
     [string]$RustcExe = "E:\github\codex_qqz\codex-rs\target\rust-toolchain\rustup\toolchains\1.99.1-x86_64-pc-windows-msvc\bin\rustc.exe",
-    [string]$CargoHome = "E:\github\codex_qqz\codex-rs\target\rust-toolchain\cargo",
+    [string]$CargoHome = "E:\github\codex_qqz\codex-rs\target-cargo-home",
     [string]$TargetDir = "E:\github\codex_qqz\codex-rs\target-cargo-home\stable-release-target",
     [ValidateSet("release", "quick-release")]
     [string]$Profile = "release",
-    [string]$ExpectedBaseHash = "99037E956C117E5A09E96995A8FAD8614E79BE9AD43887C595C71A248097F9C1",
+    [string]$ExpectedBaseHash = "2EFE9A2A7EBF2DC4C0B26A422C42742FB36CC1AC202A16E3BBB4C78405A0B46B",
     [switch]$Offline,
     [switch]$VerifyOnly
 )
@@ -80,10 +80,10 @@ function Test-GitAncestor {
 if (-not (Test-Path -LiteralPath $RepoRoot -PathType Container)) {
     throw "Repository root not found: $RepoRoot"
 }
-if ($PackageVersion -notmatch "^0\.172\.0-stable\.[0-9a-f]{8}\..+\.qqz\.\d+$") {
+if ($PackageVersion -notmatch "^0\.173\.0-stable\.[0-9a-f]{8}\..+\.qqz\.\d+$") {
     throw "PackageVersion must identify the upstream baseline, feature, and qqz build number: $PackageVersion"
 }
-if ($CliPackageVersion -notmatch "^0\.172\.0-[0-9A-Za-z.-]+\.qqz\.\d+$") {
+if ($CliPackageVersion -notmatch "^0\.173\.0-[0-9A-Za-z.-]+\.qqz\.\d+$") {
     throw "CliPackageVersion must identify the feature and qqz build number: $CliPackageVersion"
 }
 
@@ -113,8 +113,8 @@ $cargoVersion = [regex]::Match(
     (Get-Content -Raw -LiteralPath $cargoManifest),
     '(?m)^\[workspace\.package\]\s+version\s*=\s*"([^"]+)"'
 ).Groups[1].Value
-if ($cargoVersion -ne "0.172.0") {
-    throw "Stable release build refused: workspace version is '$cargoVersion', expected '0.172.0'."
+if ($cargoVersion -ne "0.173.0") {
+    throw "Stable release build refused: workspace version is '$cargoVersion', expected '0.173.0'."
 }
 $cliManifest = Join-Path $RepoRoot "codex-rs\cli\Cargo.toml"
 $declaredCliVersion = [regex]::Match(
@@ -272,14 +272,14 @@ Binaries:
   version codex-cli $CliPackageVersion
 - codex-exec-server.exe
   SHA-256 $execServerHash
-  version codex-exec-server 0.172.0
+  version codex-exec-server 0.173.0
 
 Local patches:
 - Initialize elevated-sandbox PowerShell with `chcp.com 65001`.
 - Decode Windows streamed output using the active Windows code page.
 - Reject Windows-native executables/paths or PowerShell syntax when an explicit
   Bash request would otherwise be routed to WSL.
-- Preserve the existing stable 0.172.0 Vim/IME, UTF-16, and migration fixes.
+- Preserve the existing stable 0.173.0 Vim/IME, UTF-16, and migration fixes.
 "@
 Set-Content -LiteralPath (Join-Path $workRoot "BUILD_INFO.txt") -Value $buildInfo -Encoding UTF8
 
