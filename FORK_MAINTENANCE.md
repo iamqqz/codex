@@ -1,15 +1,15 @@
 # Fork Maintenance
 
-Last verified: 2026-11-30
+Last verified: 2026-12-03
 
 ## Version Baseline
 
 - Official development branch: `main`
 - Verified official `main`: `8b2a4a40a9fd10b7371ceaaf4d9b3d2cdcdef4df`
-- Latest stable release: `0.172.0`
-- Stable tag: `rust-v0.172.0` (annotated tag `fc3036d`, release commit `3d86e43`)
-- Latest alpha: `0.174.0-alpha.9`
-- Installed `codex` CLI on this machine: `0.171.0`
+- Latest stable release: `0.173.0`
+- Stable tag: `rust-v0.173.0` (annotated tag `1920a249`, release commit `fcff6f63`)
+- Latest alpha last observed: `0.174.0-alpha.9` on 2026-11-30
+- Installed `codex` CLI on P15 and wkpc: `0.173.0-elevatedutf8-bashguard-vimime.qqz.1`
 
 `main` is the correct branch for tracking new features. The release tag is the reproducible
 baseline for a stable-version fork, but it trails ongoing development and is not the branch to use
@@ -62,7 +62,8 @@ workstation:
 git remote add cnb https://cnb.cool/halvyet/dev/codex.git
 ```
 
-As of 2026-12-02 all local branches and the `rust-v0.172.0` tag have been pushed to CNB. CNB does
+As of 2026-12-03 all local branches, `custom/stable-0.173.0`, and the `rust-v0.173.0` tag have
+been pushed to CNB. CNB does
 not currently pull updates from GitHub automatically; it updates only after a local push from this
 repository:
 
@@ -156,20 +157,21 @@ Standard release binaries land in `target/release/codex.exe`; quick-release bina
 
 ## Current Local Artifact
 
-- Package: `dist/codex-qqz-stable-0.172.0-3d86e43b-utf16fix-20261130-full.zip`
-- Package SHA-256: `2B75BDDA1D68496F38B33C6505FF2B6391E13C274E962671C709919F5DC9E61E`
-- Source baseline: `rust-v0.172.0@3d86e43b` plus `custom/stable-0.172.0@2e2f06e5`
-- Built: 2026-11-30
-- `bin/codex.exe` size: 468,026,368 bytes
-- `bin/codex.exe` SHA-256: `D4C0D2622C990FDA141667492A54B39A26678D67B7CC3EA23B62D5A22EED6D64`
-- `bin/codex-exec-server.exe` SHA-256: `FD0B9069EC303699ADD6C484C68789929FB9AE6BADB5E857D3FEB2B09AF10348`
+- Package: `dist/codex-qqz-stable-0.173.0-fcff6f63-elevatedutf8-bashguard-vimime-qqz1-20261203-full.zip`
+- Package size: 215,199,549 bytes
+- Package SHA-256: `F0A084155AB5829BE7D1DF7A094FB0334B2B5C1DA2F4DBD14F5FFA2920869C1E`
+- Source baseline: `rust-v0.173.0@fcff6f63` plus `custom/stable-0.173.0@01eaf722`
+- Built: 2026-12-03 with the standard `release` profile
+- `bin/codex.exe` SHA-256: `14471307D08286BCCEC346E7B7B5DBA20815E44AFD0669D104D9D1F6AC276680`
+- `bin/codex-exec-server.exe` SHA-256: `7E5E7C41914D84F1B53BD0CF9329C9DBFC1FB49275323031313EF318172BB0C5`
+- Verified installed on P15 and wkpc with matching package metadata and binary hashes.
 
 The package binary can be run directly after extraction:
 
 ```powershell
-New-Item -ItemType Directory -Force E:\github\codex_qqz\dist\imefix-check | Out-Null
-tar -xf E:\github\codex_qqz\dist\codex-qqz-stable-0.172.0-3d86e43b-imefix-20261130-full.zip -C E:\github\codex_qqz\dist\imefix-check
-E:\github\codex_qqz\dist\imefix-check\bin\codex.exe --version
+New-Item -ItemType Directory -Force E:\github\codex_qqz\dist\stable-173-check | Out-Null
+tar -xf E:\github\codex_qqz\dist\codex-qqz-stable-0.173.0-fcff6f63-elevatedutf8-bashguard-vimime-qqz1-20261203-full.zip -C E:\github\codex_qqz\dist\stable-173-check
+E:\github\codex_qqz\dist\stable-173-check\bin\codex.exe --version
 ```
 
 For an npm installation, the JavaScript launcher resolves the native executable from
