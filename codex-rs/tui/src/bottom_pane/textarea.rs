@@ -441,6 +441,11 @@ impl TextArea {
         !self.vim_enabled || matches!(self.vim_mode, VimMode::Insert | VimMode::Replace)
     }
 
+    /// Return whether rendering should use the insert-mode cursor style.
+    pub(crate) fn uses_vim_insert_cursor(&self) -> bool {
+        self.vim_enabled && self.vim_mode == VimMode::Insert
+    }
+
     /// Return the terminal cursor shape that makes the active Vim modality visible.
     pub(crate) fn vim_cursor_style(&self) -> SetCursorStyle {
         if !self.vim_enabled {

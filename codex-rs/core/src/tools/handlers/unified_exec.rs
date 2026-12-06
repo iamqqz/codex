@@ -171,9 +171,7 @@ pub(crate) fn get_command(
         .map(|shell_str| get_shell_by_model_provided_path(&PathBuf::from(shell_str)))
         .unwrap_or_else(|| session_shell.as_ref().clone());
     #[cfg(windows)]
-    if shell.shell_type == ShellType::Bash
-        && session_shell.shell_type == ShellType::PowerShell
-    {
+    if shell.shell_type == ShellType::Bash && session_shell.shell_type == ShellType::PowerShell {
         if looks_like_windows_native_command(&args.cmd) {
             return Err(
                 "`cmd` uses a Windows-native executable or path but `shell` requests Bash. Omit \
@@ -226,10 +224,7 @@ fn looks_like_windows_native_command(command: &str) -> bool {
         || executable_lower.ends_with(".cmd")
         || executable_lower.ends_with(".bat")
         || executable_lower.ends_with(".ps1")
-        || matches!(
-            executable_lower.as_str(),
-            "cmd" | "powershell" | "pwsh"
-        )
+        || matches!(executable_lower.as_str(), "cmd" | "powershell" | "pwsh")
 }
 
 #[cfg(windows)]

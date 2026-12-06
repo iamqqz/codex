@@ -117,8 +117,10 @@ fn test_get_command_rejects_powershell_script_with_explicit_bash_shell() -> anyh
 
 #[cfg(windows)]
 #[test]
-fn test_get_command_rejects_windows_native_command_with_explicit_bash_shell() -> anyhow::Result<()> {
-    let json = r#"{"cmd": ".\\.venv\\Scripts\\python.exe -X utf8 -c \"print(1)\"", "shell": "bash"}"#;
+fn test_get_command_rejects_windows_native_command_with_explicit_bash_shell() -> anyhow::Result<()>
+{
+    let json =
+        r#"{"cmd": ".\\.venv\\Scripts\\python.exe -X utf8 -c \"print(1)\"", "shell": "bash"}"#;
     let args: ExecCommandArgs = parse_arguments(json)?;
     let powershell = get_shell(ShellType::PowerShell).expect("PowerShell should be available");
 
