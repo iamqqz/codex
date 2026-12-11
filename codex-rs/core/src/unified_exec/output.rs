@@ -1,5 +1,6 @@
 //! Text retained for one unified exec output stream and the bytes omitted by its collection cap.
 
+use codex_protocol::exec_output::bytes_to_string_smart;
 use codex_utils_head_tail_buffer::HeadTailBuffer;
 use codex_utils_head_tail_buffer::format_output_omission_marker;
 use codex_utils_output_truncation::TruncationPolicy;
@@ -25,8 +26,8 @@ impl From<&str> for CapturedStream {
 impl<const N: usize> From<&HeadTailBuffer<N>> for CapturedStream {
     fn from(buffer: &HeadTailBuffer<N>) -> Self {
         Self {
-            text: String::from_utf8_lossy(&buffer.to_bytes_with_omission_marker()).into_owned(),
-            omitted_bytes: buffer.omitted_bytes(),
+            text: bytes_to_string_smart(&buffer.to_bytes_with_omission_marker()),
+            omitted_bytes: buffer.omitted_bytes_for_rendering(),
         }
     }
 }

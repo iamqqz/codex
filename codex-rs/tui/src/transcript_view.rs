@@ -208,6 +208,14 @@ impl Default for TranscriptView {
 }
 
 impl TranscriptView {
+    fn take_select_mode(&mut self) -> Option<SelectMode> {
+        let select_mode = self.select_mode.take();
+        if select_mode.is_some() {
+            crate::vim_ime::end_selection();
+        }
+        select_mode
+    }
+
     pub(crate) fn can_scroll_without_refresh(
         &self,
         cells: &[Arc<dyn HistoryCell>],
@@ -688,7 +696,7 @@ impl TranscriptView {
     /// Drop pinned cells and layouts without moving the reading position.
     pub(crate) fn discard_retained_selection(&mut self) {
         self.selection = None;
-        self.select_mode = None;
+        self.take_select_mode();
         self.copy_mode = None;
         self.release_live_reading();
     }

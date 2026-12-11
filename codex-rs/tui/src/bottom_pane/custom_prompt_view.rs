@@ -1,6 +1,7 @@
 //! Multiline prompt editing with shared-picker presentation.
 //!
 //! Presentation does not change submission, paste-burst, Vim, or suggestion state.
+//! Vim-enabled prompts use the same mode-colored prompt badge and cursor shape as the main composer.
 
 mod picker;
 
@@ -309,10 +310,6 @@ impl Renderable for CustomPromptView {
     }
 
     fn cursor_style(&self, _area: Rect) -> crossterm::cursor::SetCursorStyle {
-        if self.textarea.uses_vim_insert_cursor() {
-            crossterm::cursor::SetCursorStyle::SteadyBar
-        } else {
-            crossterm::cursor::SetCursorStyle::DefaultUserShape
-        }
+        self.textarea.vim_cursor_style()
     }
 }

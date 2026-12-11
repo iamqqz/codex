@@ -30,6 +30,7 @@ use codex_protocol::error::Result;
 use codex_protocol::error::SandboxErr;
 use codex_protocol::exec_output::ExecToolCallOutput;
 use codex_protocol::exec_output::StreamOutput;
+use codex_protocol::exec_output::StreamingTextDecoder;
 use codex_protocol::models::PermissionProfile;
 use codex_protocol::permissions::NetworkSandboxPolicy;
 use codex_protocol::protocol::Event;
@@ -1173,6 +1174,7 @@ async fn read_output<R: AsyncRead + Unpin + Send + 'static>(
     );
     let mut tmp = [0u8; READ_CHUNK_SIZE];
     let mut emitted_deltas: usize = 0;
+    let mut delta_decoder = stream.as_ref().map(|_| StreamingTextDecoder::new());
 
     loop {
         let n = reader.read(&mut tmp).await?;
@@ -1183,23 +1185,28 @@ async fn read_output<R: AsyncRead + Unpin + Send + 'static>(
         if let Some(stream) = &stream
             && emitted_deltas < MAX_EXEC_OUTPUT_DELTAS_PER_CALL
         {
-            let chunk = tmp[..n].to_vec();
-            let msg = EventMsg::ExecCommandOutputDelta(ExecCommandOutputDeltaEvent {
-                call_id: stream.call_id.clone(),
-                stream: if is_stderr {
-                    ExecOutputStream::Stderr
-                } else {
-                    ExecOutputStream::Stdout
-                },
-                chunk,
-            });
-            let event = Event {
-                id: stream.sub_id.clone(),
-                msg,
-            };
-            #[allow(clippy::let_unit_value)]
-            let _ = stream.tx_event.send(event).await;
-            emitted_deltas += 1;
+            let text = delta_decoder
+                .as_mut()
+                .expect("stream output owns a decoder")
+                .push(&tmp[..n]);
+            if !text.is_empty() {
+                let msg = EventMsg::ExecCommandOutputDelta(ExecCommandOutputDeltaEvent {
+                    call_id: stream.call_id.clone(),
+                    stream: if is_stderr {
+                        ExecOutputStream::Stderr
+                    } else {
+                        ExecOutputStream::Stdout
+                    },
+                    chunk: text.into_bytes(),
+                });
+                let event = Event {
+                    id: stream.sub_id.clone(),
+                    msg,
+                };
+                #[allow(clippy::let_unit_value)]
+                let _ = stream.tx_event.send(event).await;
+                emitted_deltas += 1;
+            }
         }
 
         if let Some(max_bytes) = max_bytes {
@@ -1208,6 +1215,29 @@ async fn read_output<R: AsyncRead + Unpin + Send + 'static>(
             buf.extend_from_slice(&tmp[..n]);
         }
         // Continue reading to EOF to avoid back-pressure
+    }
+
+    if let Some(stream) = &stream
+        && emitted_deltas < MAX_EXEC_OUTPUT_DELTAS_PER_CALL
+        && let Some(decoder) = delta_decoder.as_mut()
+    {
+        let text = decoder.finish();
+        if !text.is_empty() {
+            let event = Event {
+                id: stream.sub_id.clone(),
+                msg: EventMsg::ExecCommandOutputDelta(ExecCommandOutputDeltaEvent {
+                    call_id: stream.call_id.clone(),
+                    stream: if is_stderr {
+                        ExecOutputStream::Stderr
+                    } else {
+                        ExecOutputStream::Stdout
+                    },
+                    chunk: text.into_bytes(),
+                }),
+            };
+            #[allow(clippy::let_unit_value)]
+            let _ = stream.tx_event.send(event).await;
+        }
     }
 
     Ok(StreamOutput {

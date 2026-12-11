@@ -94,6 +94,85 @@ fn test_get_command_respects_explicit_bash_shell() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+#[test]
+fn test_get_command_rejects_powershell_script_with_explicit_bash_shell() -> anyhow::Result<()> {
+    let json = r#"{"cmd": "$lines = Get-Content file.rs", "shell": "bash"}"#;
+    let args: ExecCommandArgs = parse_arguments(json)?;
+    let powershell = get_shell(ShellType::PowerShell).expect("PowerShell should be available");
+
+    let err = get_command(&args, Arc::new(powershell), /*allow_login_shell*/ true)
+        .expect_err("PowerShell syntax with an explicit Bash shell should be rejected");
+
+    assert!(
+        err.contains("uses PowerShell syntax"),
+        "unexpected error: {err}"
+    );
+    assert!(
+        err.contains("shell` to `powershell`"),
+        "unexpected error: {err}"
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn test_get_command_rejects_windows_native_command_with_explicit_bash_shell() -> anyhow::Result<()>
+{
+    let json =
+        r#"{"cmd": ".\\.venv\\Scripts\\python.exe -X utf8 -c \"print(1)\"", "shell": "bash"}"#;
+    let args: ExecCommandArgs = parse_arguments(json)?;
+    let powershell = get_shell(ShellType::PowerShell).expect("PowerShell should be available");
+
+    let err = get_command(&args, Arc::new(powershell), /*allow_login_shell*/ true)
+        .expect_err("Windows-native command with an explicit Bash shell should be rejected");
+
+    assert!(
+        err.contains("Windows-native executable or path"),
+        "unexpected error: {err}"
+    );
+    assert!(
+        err.contains("shell` to `powershell`"),
+        "unexpected error: {err}"
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn test_windows_native_command_detection_for_bash_override() {
+    for command in [
+        r".\.venv\Scripts\python.exe -V",
+        r"& .\.venv\Scripts\python.exe -V",
+        r#""C:\Program Files\Python\python.exe" -V"#,
+        r"C:/tools/python.exe -V",
+        r"\\server\share\tool.exe",
+        r"python.exe -V",
+        r"call .\build.cmd",
+        r"start .\tool.exe",
+        r"cmd /c ver",
+        r"pwsh -Command 'echo hello'",
+    ] {
+        assert!(
+            looks_like_windows_native_command(command),
+            "expected Windows-native command to be detected: {command}"
+        );
+    }
+
+    for command in [
+        r"/mnt/e/repo/.venv/bin/python -V",
+        r"./scripts/build.sh",
+        r"bash -lc 'echo hello'",
+        r"rg 'foo\\bar' .",
+        r"python -c 'print(1)'",
+    ] {
+        assert!(
+            !looks_like_windows_native_command(command),
+            "expected POSIX command to remain allowed: {command}"
+        );
+    }
+}
+
 /// Nested commands must find the first reported tool directory after login startup without duplicating existing entries.
 #[cfg(unix)]
 #[test]
