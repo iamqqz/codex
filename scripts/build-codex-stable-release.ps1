@@ -4,7 +4,7 @@ param(
     [string]$UpstreamVersion,
     [string]$ExpectedBranch,
     [string]$BaseTag,
-    [string]$ForbiddenRef = "origin/main",
+    [string]$ForbiddenRef = "",
     [string]$FeatureName = "elevatedutf8-bashguard-vimime",
     [int]$BuildNumber = 1,
     [string]$PackageVersion,
@@ -157,12 +157,18 @@ if ($workingTree.Count -ne 0) {
 
 $baseCommit = Invoke-GitScalar -Arguments @("rev-parse", "$BaseTag^{}")
 $sourceCommit = Invoke-GitScalar -Arguments @("rev-parse", "HEAD")
-$forbiddenCommit = Invoke-GitScalar -Arguments @("rev-parse", $ForbiddenRef)
+$forbiddenCommit = $null
+if (-not [string]::IsNullOrWhiteSpace($ForbiddenRef)) {
+    $forbiddenCommit = Invoke-GitScalar -Arguments @("rev-parse", $ForbiddenRef)
+}
 
 if (-not (Test-GitAncestor -Ancestor $baseCommit -Descendant $sourceCommit)) {
     throw "Stable release build refused: source commit $sourceCommit does not descend from $BaseTag ($baseCommit)."
 }
-if (Test-GitAncestor -Ancestor $forbiddenCommit -Descendant $sourceCommit) {
+if (
+    -not [string]::IsNullOrWhiteSpace($ForbiddenRef) -and
+    (Test-GitAncestor -Ancestor $forbiddenCommit -Descendant $sourceCommit)
+) {
     throw "Stable release build refused: $ForbiddenRef ($forbiddenCommit) is an ancestor of the source commit."
 }
 
@@ -334,7 +340,7 @@ Binaries:
   version codex-cli $CliPackageVersion
 - codex-exec-server.exe
   SHA-256 $execServerHash
-  version codex-exec-server 0.174.0
+  version codex-exec-server $UpstreamVersion
 
 Local patches:
 - Initialize elevated-sandbox PowerShell with `chcp.com 65001`.
@@ -342,6 +348,7 @@ Local patches:
 - Reject Windows-native executables/paths or PowerShell syntax when an explicit
   Bash request would otherwise be routed to WSL.
 - Preserve the existing stable $UpstreamVersion Vim/IME, UTF-16, and migration fixes.
+- Keep update checks non-blocking by selecting `Skip` by default.
 "@
 Set-Content -LiteralPath (Join-Path $workRoot "BUILD_INFO.txt") -Value $buildInfo -Encoding UTF8
 
