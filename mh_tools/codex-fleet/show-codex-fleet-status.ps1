@@ -1,3 +1,4 @@
+# Report Codex app-server health across the local Windows fleet.
 [CmdletBinding()]
 param()
 

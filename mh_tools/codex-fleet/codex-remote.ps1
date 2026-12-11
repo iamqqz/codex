@@ -1,4 +1,4 @@
-# Route-aware Codex app-server launcher for the local Windows fleet.
+# Route-aware Codex app-server launcher for Windows fleet clients.
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]

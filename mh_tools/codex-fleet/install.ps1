@@ -1,3 +1,4 @@
+# Install the Codex fleet tools on local and remote Windows clients.
 [CmdletBinding()]
 param(
     [ValidateSet("Local", "Wkwj", "P15", "All")]

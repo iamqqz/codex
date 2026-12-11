@@ -57,7 +57,7 @@ codex-remote --help
 从 wkpc 的项目根目录执行：
 
 ```powershell
-pwsh -File tools\windows\codex-fleet\install.ps1 -Targets All
+pwsh -File mh_tools\codex-fleet\install.ps1 -Targets All
 ```
 
 安装内容：
