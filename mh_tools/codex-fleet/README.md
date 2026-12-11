@@ -73,6 +73,24 @@ pwsh -File mh_tools\codex-fleet\install.ps1 -Targets All
 
 安装器会将 `.local\bin` 放入用户 PATH，并校验三台客户端脚本哈希。
 
+## app-server 默认目录
+
+四台 app-server 的进程工作目录统一为 `D:\cdxrmt`。没有通过项目选择器
+或包装器指定目录时，新任务使用该目录。
+
+配置或重新核对四台启动器：
+
+```powershell
+pwsh -File mh_tools\codex-fleet\configure-app-server-default-directory.ps1 `
+    -Targets All `
+    -DefaultDirectory D:\cdxrmt
+```
+
+该脚本分别处理 NSSM 服务与计划任务。ct01、ct02 的
+`run-app-server.ps1` 会被更新，并保留带时间戳的备份。配置通过
+app-server 的 SYSTEM 执行上下文完成，随后由独立的一次性计划任务重启
+对应运行器，最后等待 `/readyz` 返回 200。
+
 ## P15 旧入口
 
 P15 原有 `codex-wkpc.ps1` 使用固定远端端口 `8765` 和
