@@ -31,9 +31,11 @@ use crate::keymap::VimNormalKeymap;
 use crate::keymap::VimOperatorKeymap;
 use crate::keymap::VimSearchKeymap;
 use crate::keymap::VimTextObjectKeymap;
+use crate::vim_ime::VimComposerPhase;
 use crate::width::display_width;
 use codex_protocol::user_input::ByteRange;
 use codex_protocol::user_input::TextElement as UserTextElement;
+use crossterm::cursor::SetCursorStyle;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
@@ -327,6 +329,7 @@ impl TextArea {
     /// toggle cannot leave the next keypress interpreted as the second half of
     /// an old `d` or `y` command.
     pub(crate) fn set_vim_enabled(&mut self, enabled: bool) {
+        let previous_ime_phase = self.vim_ime_phase();
         self.vim_enabled = enabled;
         self.vim_pending = VimPending::None;
         self.vim_search = vim_search::VimSearch::default();
@@ -336,6 +339,7 @@ impl TextArea {
         } else {
             VimMode::Insert
         };
+        crate::vim_ime::sync(previous_ime_phase, self.vim_ime_phase());
     }
 
     /// Return whether modal Vim editing is currently enabled.
@@ -391,6 +395,7 @@ impl TextArea {
     /// workflows reset mode after submissions without first branching on the
     /// current keymap state.
     pub(crate) fn enter_vim_insert_mode(&mut self) {
+        let previous_ime_phase = self.vim_ime_phase();
         if self.vim_enabled {
             self.vim_mode = VimMode::Insert;
             self.vim_pending = VimPending::None;
@@ -400,6 +405,7 @@ impl TextArea {
                 self.start_vim_edit(VimAction::Insert(VimInsertPosition::Cursor));
             }
         }
+        crate::vim_ime::sync(previous_ime_phase, self.vim_ime_phase());
     }
 
     /// Enter Vim normal mode if modal editing is enabled.
@@ -409,12 +415,26 @@ impl TextArea {
     /// mode; preserving the old column would make the next `j` or `k` jump to a
     /// stale visual target.
     pub(crate) fn enter_vim_normal_mode(&mut self) {
+        let previous_ime_phase = self.vim_ime_phase();
         if self.vim_enabled {
             self.vim_mode = VimMode::Normal;
             self.vim_pending = VimPending::None;
             self.cancel_vim_search();
             self.preferred_col = None;
             self.clear_vim_replace_recovery();
+        }
+        crate::vim_ime::sync(previous_ime_phase, self.vim_ime_phase());
+    }
+
+    fn vim_ime_phase(&self) -> VimComposerPhase {
+        if !self.vim_enabled {
+            VimComposerPhase::Disabled
+        } else if matches!(self.vim_mode, VimMode::Insert | VimMode::Replace) {
+            // Replace is text entry for IME purposes. Moving between Insert and Replace must not
+            // reset the remembered input method; Normal is the only command mode that forces English.
+            VimComposerPhase::Insert
+        } else {
+            VimComposerPhase::Normal
         }
     }
 
@@ -430,6 +450,30 @@ impl TextArea {
     /// Return whether rendering should use the insert-mode cursor style.
     pub(crate) fn uses_vim_insert_cursor(&self) -> bool {
         self.vim_enabled && self.vim_mode == VimMode::Insert
+    }
+
+    /// Return the terminal cursor shape that makes the active Vim modality visible.
+    pub(crate) fn vim_cursor_style(&self) -> SetCursorStyle {
+        if !self.vim_enabled {
+            return SetCursorStyle::DefaultUserShape;
+        }
+        match self.vim_mode {
+            VimMode::Normal => SetCursorStyle::SteadyBlock,
+            VimMode::Insert => SetCursorStyle::SteadyBar,
+            VimMode::Replace => SetCursorStyle::SteadyUnderScore,
+        }
+    }
+
+    /// Return the mode badge rendered at the left edge of the input.
+    pub(crate) fn vim_prompt_span(&self) -> Option<Span<'static>> {
+        if !self.vim_enabled {
+            return None;
+        }
+        Some(match self.vim_mode {
+            VimMode::Normal => "›".black().on_magenta().bold(),
+            VimMode::Insert => "›".black().on_green().bold(),
+            VimMode::Replace => "›".black().on_cyan().bold(),
+        })
     }
 
     /// Return whether Escape should be intercepted before composer-level routing.
@@ -667,6 +711,7 @@ impl TextArea {
         if !matches!(event.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             return;
         }
+        let previous_ime_phase = self.vim_ime_phase();
         self.last_click = None;
         if self.vim_enabled {
             if self.is_vim_normal_mode() {
@@ -677,6 +722,7 @@ impl TextArea {
             let keymap = self.editor_keymap.clone();
             self.input_with_keymap(event, &keymap);
         }
+        crate::vim_ime::sync(previous_ime_phase, self.vim_ime_phase());
     }
 
     pub fn input_with_keymap(&mut self, event: KeyEvent, keymap: &EditorKeymap) {
@@ -2457,6 +2503,29 @@ mod tests {
         let mut t = TextArea::new();
         t.insert_str(text);
         t
+    }
+
+    #[test]
+    fn vim_ime_groups_text_entry_modes_and_keeps_single_replace_in_normal() {
+        use crossterm::event::KeyCode;
+        use crossterm::event::KeyEvent;
+        use crossterm::event::KeyModifiers;
+
+        let mut t = ta_with("hello");
+        t.set_cursor(0);
+        assert_eq!(t.vim_ime_phase(), VimComposerPhase::Disabled);
+
+        t.set_vim_enabled(/*enabled*/ true);
+        t.input(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::NONE));
+        assert_eq!(t.vim_mode, VimMode::Replace);
+        assert_eq!(t.vim_ime_phase(), VimComposerPhase::Insert);
+
+        t.input(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(t.vim_mode, VimMode::Normal);
+        assert_eq!(t.vim_ime_phase(), VimComposerPhase::Normal);
+
+        t.vim_pending = VimPending::Replace;
+        assert_eq!(t.vim_ime_phase(), VimComposerPhase::Normal);
     }
 
     #[test]

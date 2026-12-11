@@ -11,6 +11,7 @@ use tokio_util::task::task_tracker::TaskTrackerToken;
 use super::SharedPluginMetricsSidecar;
 use super::UnifiedExecContext;
 use super::process::OutputBuffers;
+use super::process::OutputChunk;
 use super::process::UnifiedExecProcess;
 use super::take_plugin_metrics_sidecar;
 use crate::exec::MAX_EXEC_OUTPUT_DELTAS_PER_CALL;
@@ -24,6 +25,8 @@ use crate::tools::events::ToolEventStage;
 use codex_core_plugins::PluginCommandAttribution;
 use codex_protocol::exec_output::ExecToolCallOutput;
 use codex_protocol::exec_output::StreamOutput;
+use codex_protocol::exec_output::StreamingTextDecoder;
+use codex_protocol::exec_output::bytes_to_string_smart;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::ExecCommandOutputDeltaEvent;
 use codex_protocol::protocol::ExecCommandSource;
@@ -48,7 +51,8 @@ struct Emitter {
 }
 
 struct Buffer<const MAX_BYTES: usize = UNIFIED_EXEC_OUTPUT_DELTA_MAX_BYTES> {
-    pending: Vec<u8>,
+    pending: [Vec<u8>; 2],
+    decoders: [StreamingTextDecoder; 2],
     emitter: Emitter,
 }
 
@@ -70,7 +74,8 @@ pub(crate) fn start_streaming_output(process: &UnifiedExecProcess, context: &Uni
         use tokio::sync::broadcast::error::RecvError;
 
         let mut output: Buffer = Buffer {
-            pending: Vec::new(),
+            pending: [Vec::new(), Vec::new()],
+            decoders: std::array::from_fn(|_| StreamingTextDecoder::new()),
             emitter,
         };
 
@@ -219,61 +224,56 @@ pub(crate) fn exit_watcher(
 }
 
 impl<const MAX_BYTES: usize> Buffer<MAX_BYTES> {
-    async fn push(&mut self, mut bytes: Vec<u8>) {
+    async fn push(&mut self, chunk: OutputChunk) {
         const {
             assert!(
                 MAX_BYTES >= char::MAX.len_utf8(),
                 "a frame must fit one UTF-8 scalar"
             )
         };
-        let Self { pending, emitter } = self;
-
-        // Reuse a producer chunk when it fits, retaining only an incomplete
-        // UTF-8 suffix for the next push.
-        if pending.is_empty() && bytes.len() <= MAX_BYTES {
-            emitter
-                .emit(|| {
-                    let complete = utf8_boundary(&bytes);
-                    pending.extend(bytes.drain(complete..));
-                    bytes
-                })
-                .await;
-            return;
-        }
-
-        let mut bytes = bytes.as_slice();
-        let mut next_chunk = || {
-            let space = MAX_BYTES.saturating_sub(pending.len());
-            let (prefix, rest) = bytes.split_at_checked(space).unwrap_or((bytes, &[]));
-            let mut chunk = Vec::with_capacity(pending.len().saturating_add(prefix.len()));
-            chunk.append(pending); // Empties pending.
-            chunk.extend_from_slice(prefix);
-            bytes = rest;
-
-            let complete = utf8_boundary(&chunk);
-            // Only the incomplete suffix passes through pending.
-            pending.extend(chunk.drain(complete..));
-            chunk
-        };
-        while emitter.emit(&mut next_chunk).await {}
+        let index = process_stream_index(chunk.stream);
+        let decoded = self.decoders[index].push(&chunk.bytes);
+        self.pending[index].extend(decoded.into_bytes());
+        self.flush(process_event_stream(chunk.stream)).await;
     }
 
-    async fn finish(self) {
-        let Self {
-            pending,
-            mut emitter,
-        } = self;
-        debug_assert!(
-            pending.len() < char::MAX.len_utf8(),
-            "only an incomplete UTF-8 scalar can remain"
-        );
-        emitter.emit(|| pending).await;
+    async fn finish(mut self) {
+        for (index, stream) in [
+            (/*index*/ 0, ExecOutputStream::Stdout),
+            (/*index*/ 1, ExecOutputStream::Stderr),
+        ] {
+            let decoded = self.decoders[index].finish();
+            self.pending[index].extend(decoded.into_bytes());
+            self.flush(stream).await;
+        }
+    }
+
+    async fn flush(&mut self, stream: ExecOutputStream) {
+        let index = delta_stream_index(&stream);
+        while !self.pending[index].is_empty() && self.emitter.remaining_deltas > 0 {
+            let frame_len = if self.pending[index].len() <= MAX_BYTES {
+                self.pending[index].len()
+            } else {
+                utf8_boundary(&self.pending[index][..MAX_BYTES])
+            };
+            let chunk = self.pending[index].drain(..frame_len).collect::<Vec<_>>();
+            self.emitter.emit(&stream, || chunk).await;
+        }
+        if self.emitter.remaining_deltas == 0 {
+            for pending in &mut self.pending {
+                pending.clear();
+            }
+        }
     }
 }
 
 impl Emitter {
     /// Build a frame only while quota remains. Returns whether a nonempty frame was sent.
-    async fn emit(&mut self, make_chunk: impl FnOnce() -> Vec<u8>) -> bool {
+    async fn emit(
+        &mut self,
+        stream: &ExecOutputStream,
+        make_chunk: impl FnOnce() -> Vec<u8>,
+    ) -> bool {
         let Self {
             remaining_deltas,
             session,
@@ -288,7 +288,7 @@ impl Emitter {
         if emit {
             let event = ExecCommandOutputDeltaEvent {
                 call_id: call_id.clone(),
-                stream: ExecOutputStream::Stdout,
+                stream: stream.clone(),
                 chunk,
             };
             session
@@ -297,6 +297,29 @@ impl Emitter {
             *remaining_deltas = remaining;
         }
         emit
+    }
+}
+
+fn process_stream_index(stream: codex_exec_server::ExecOutputStream) -> usize {
+    match stream {
+        codex_exec_server::ExecOutputStream::Stdout | codex_exec_server::ExecOutputStream::Pty => 0,
+        codex_exec_server::ExecOutputStream::Stderr => 1,
+    }
+}
+
+fn process_event_stream(stream: codex_exec_server::ExecOutputStream) -> ExecOutputStream {
+    match stream {
+        codex_exec_server::ExecOutputStream::Stdout | codex_exec_server::ExecOutputStream::Pty => {
+            ExecOutputStream::Stdout
+        }
+        codex_exec_server::ExecOutputStream::Stderr => ExecOutputStream::Stderr,
+    }
+}
+
+fn delta_stream_index(stream: &ExecOutputStream) -> usize {
+    match stream {
+        ExecOutputStream::Stdout => 0,
+        ExecOutputStream::Stderr => 1,
     }
 }
 
@@ -441,7 +464,7 @@ async fn resolve_aggregated_output(
         return fallback;
     }
 
-    String::from_utf8_lossy(&guard.transcript.to_bytes_with_omission_marker()).to_string()
+    bytes_to_string_smart(&guard.transcript.to_bytes_with_omission_marker())
 }
 
 #[cfg(test)]

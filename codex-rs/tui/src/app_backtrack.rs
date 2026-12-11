@@ -235,6 +235,9 @@ impl App {
 
     /// Close the current overlay and restore normal UI, retaining Analytics navigation state.
     pub(crate) fn close_transcript_overlay(&mut self, tui: &mut tui::Tui) {
+        if let Some(Overlay::Transcript(overlay)) = self.overlay.as_mut() {
+            overlay.end_select_mode();
+        }
         if tui.is_owned_screen() && self.overlay.is_none() {
             self.transcript_view.set_presentation(
                 /*detailed*/ false,

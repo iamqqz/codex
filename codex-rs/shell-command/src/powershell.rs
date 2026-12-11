@@ -1,3 +1,7 @@
+#[cfg(windows)]
+use base64::Engine;
+#[cfg(windows)]
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use std::path::PathBuf;
 
 use codex_utils_absolute_path::AbsolutePathBuf;
@@ -11,6 +15,65 @@ const POWERSHELL_FLAGS: &[&str] = &["-nologo", "-noprofile", "-command", "-c"];
 /// Prefixed command for powershell shell calls to request UTF-8 console output.
 pub const UTF8_OUTPUT_PREFIX: &str =
     "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\n";
+
+/// Wrap a PowerShell invocation so `chcp.com` configures UTF-8 before PowerShell
+/// initializes `Console.OutputEncoding`.
+///
+/// Setting the .NET property inside PowerShell is too late when the host starts
+/// in a separate Windows console and may be rejected by Constrained Language
+/// Mode. Encoding the original script also avoids introducing cmd metacharacters.
+pub fn wrap_powershell_command_with_utf8_console(command: &[String]) -> Vec<String> {
+    #[cfg(not(windows))]
+    {
+        return command.to_vec();
+    }
+
+    #[cfg(windows)]
+    {
+        let encoded_flag = command
+            .iter()
+            .position(|arg| arg.eq_ignore_ascii_case("-EncodedCommand"));
+        let encoded_script = if let Some(index) = encoded_flag {
+            command.get(index + 1).cloned()
+        } else {
+            extract_powershell_command(command).map(|(_, script)| {
+                let mut utf16 = Vec::with_capacity(script.len() * 2);
+                for unit in script.encode_utf16() {
+                    utf16.extend_from_slice(&unit.to_le_bytes());
+                }
+                BASE64_STANDARD.encode(utf16)
+            })
+        };
+        let Some(encoded_script) = encoded_script else {
+            return command.to_vec();
+        };
+
+        let mut invocation = String::from("chcp.com 65001>nul & \"");
+        invocation.push_str(&command[0].replace('"', ""));
+        invocation.push('"');
+        let final_arg = if encoded_flag.is_some() {
+            command.len()
+        } else {
+            command.len().saturating_sub(1)
+        };
+        for (relative_index, arg) in command[1..final_arg].iter().enumerate() {
+            let command_index = relative_index + 1;
+            if arg.eq_ignore_ascii_case("-EncodedCommand")
+                || arg.eq_ignore_ascii_case("-Command")
+                || arg.eq_ignore_ascii_case("-c")
+                || encoded_flag.is_some_and(|index| command_index == index + 1)
+            {
+                continue;
+            }
+            invocation.push(' ');
+            invocation.push_str(arg);
+        }
+        invocation.push_str(" -EncodedCommand ");
+        invocation.push_str(&encoded_script);
+
+        vec!["cmd.exe".to_string(), "/c".to_string(), invocation]
+    }
+}
 
 pub fn prefix_powershell_script_with_utf8(command: &[String]) -> Vec<String> {
     let Some((_, script)) = extract_powershell_command(command) else {
@@ -165,6 +228,7 @@ mod tests {
     use super::parse_powershell_command_into_plain_commands;
     use super::parse_powershell_script_into_plain_commands;
     use super::prefix_powershell_script_with_utf8;
+    use super::wrap_powershell_command_with_utf8_console;
 
     #[test]
     fn extracts_basic_powershell_command() {
@@ -253,6 +317,54 @@ mod tests {
         ];
 
         assert_eq!(prefix_powershell_script_with_utf8(&cmd), cmd);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn wraps_powershell_with_console_code_page_initialization() {
+        use base64::Engine;
+        use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+
+        let cmd = vec![
+            "powershell".to_string(),
+            "-NoProfile".to_string(),
+            "-Command".to_string(),
+            "Write-Output 中文".to_string(),
+        ];
+
+        let wrapped = wrap_powershell_command_with_utf8_console(&cmd);
+
+        assert_eq!(wrapped[0], "cmd.exe");
+        assert_eq!(wrapped[1], "/c");
+        assert!(
+            wrapped[2]
+                .starts_with("chcp.com 65001>nul & \"powershell\" -NoProfile -EncodedCommand ")
+        );
+        let encoded = wrapped[2].rsplit_once(' ').unwrap().1;
+        let bytes = BASE64_STANDARD.decode(encoded).unwrap();
+        let utf16: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+            .collect();
+        assert_eq!(String::from_utf16(&utf16).unwrap(), "Write-Output 中文");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn wraps_existing_encoded_command_without_double_encoding() {
+        let cmd = vec![
+            "pwsh.exe".to_string(),
+            "-NoProfile".to_string(),
+            "-EncodedCommand".to_string(),
+            "VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABvAGsA".to_string(),
+        ];
+
+        let wrapped = wrap_powershell_command_with_utf8_console(&cmd);
+
+        assert_eq!(
+            wrapped[2],
+            "chcp.com 65001>nul & \"pwsh.exe\" -NoProfile -EncodedCommand VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABvAGsA"
+        );
     }
 
     #[cfg(windows)]

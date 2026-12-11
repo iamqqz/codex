@@ -1,6 +1,6 @@
 [package]
 name = "codex-cli"
-version.workspace = true
+version = "0.175.0-elevatedutf8-bashguard-vimime.qqz.1"
 edition.workspace = true
 license.workspace = true
 build = "build.rs"

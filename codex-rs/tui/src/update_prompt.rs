@@ -133,7 +133,10 @@ impl UpdatePromptScreen {
             latest_version,
             current_version: env!("CARGO_PKG_VERSION").to_string(),
             update_action,
-            highlighted: UpdateSelection::UpdateNow,
+            // Checking for an update should only notify the user by default.
+            // Enter must not run an installer unless the user explicitly
+            // selects "Update now".
+            highlighted: UpdateSelection::NotNow,
             selection: None,
         }
     }
@@ -307,18 +310,26 @@ mod tests {
     }
 
     #[test]
-    fn update_prompt_confirm_selects_update() {
+    fn update_prompt_enter_skips_by_default() {
         let mut screen = new_prompt();
+        screen.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(screen.is_done());
+        assert_eq!(screen.selection(), Some(UpdateSelection::NotNow));
+    }
+
+    #[test]
+    fn update_prompt_explicit_selection_runs_update() {
+        let mut screen = new_prompt();
+        screen.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
         screen.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         assert!(screen.is_done());
         assert_eq!(screen.selection(), Some(UpdateSelection::UpdateNow));
     }
 
     #[test]
-    fn update_prompt_dismiss_option_leaves_prompt_in_normal_state() {
+    fn update_prompt_escape_skips() {
         let mut screen = new_prompt();
-        screen.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-        screen.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        screen.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         assert!(screen.is_done());
         assert_eq!(screen.selection(), Some(UpdateSelection::NotNow));
     }
@@ -326,7 +337,6 @@ mod tests {
     #[test]
     fn update_prompt_dont_remind_selects_dismissal() {
         let mut screen = new_prompt();
-        screen.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
         screen.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
         screen.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         assert!(screen.is_done());
@@ -345,23 +355,22 @@ mod tests {
     fn update_prompt_navigation_wraps_between_entries() {
         let mut screen = new_prompt();
         screen.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
-        assert_eq!(screen.highlighted, UpdateSelection::DontRemind);
-        screen.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
         assert_eq!(screen.highlighted, UpdateSelection::UpdateNow);
+        screen.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(screen.highlighted, UpdateSelection::NotNow);
     }
 
     #[test]
     fn long_update_command_keeps_selected_skip_visible_in_a_short_viewport() {
         let mut screen = new_prompt();
         screen.update_action = UpdateAction::StandaloneWindows;
-        screen.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
         let (width, height) = (28, 12);
         let mut terminal = Terminal::new(VT100Backend::new(width, height)).expect("terminal");
         terminal
             .draw(|frame| frame.render_widget_ref(&screen, frame.area()))
             .expect("render resized update picker");
         let rendered = terminal.backend().to_string();
-        assert!(rendered.contains("› 3. Skip until next version"));
+        assert!(rendered.contains("› 2. Skip"));
         let words = rendered.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(words.contains("enter continue · esc skip"));
         assert_eq!(screen.selection(), None);

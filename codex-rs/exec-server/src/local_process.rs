@@ -19,6 +19,7 @@ use codex_protocol::config_types::EnvironmentVariablePattern;
 use codex_protocol::config_types::ShellEnvironmentPolicy;
 use codex_protocol::exec_output::ExecToolCallOutput;
 use codex_protocol::exec_output::StreamOutput;
+use codex_protocol::exec_output::bytes_to_string_smart;
 use codex_protocol::shell_environment;
 use codex_protocol::shell_environment::CODEX_THREAD_ID_ENV_VAR;
 use codex_sandboxing::SandboxType;
@@ -1160,11 +1161,9 @@ fn watch_exit(
                     }
                     let exec_output = ExecToolCallOutput {
                         exit_code,
-                        stdout: StreamOutput::new(String::from_utf8_lossy(&stdout).into_owned()),
-                        stderr: StreamOutput::new(String::from_utf8_lossy(&stderr).into_owned()),
-                        aggregated_output: StreamOutput::new(
-                            String::from_utf8_lossy(&aggregated).into_owned(),
-                        ),
+                        stdout: StreamOutput::new(bytes_to_string_smart(&stdout)),
+                        stderr: StreamOutput::new(bytes_to_string_smart(&stderr)),
+                        aggregated_output: StreamOutput::new(bytes_to_string_smart(&aggregated)),
                         ..Default::default()
                     };
                     // Keep the classification in the result for caller approval/retry handling.
