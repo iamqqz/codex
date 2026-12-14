@@ -347,6 +347,8 @@ Local patches:
 - Decode Windows streamed output using the active Windows code page.
 - Reject Windows-native executables/paths or PowerShell syntax when an explicit
   Bash request would otherwise be routed to WSL.
+- Give external Windows console programs native input records during terminal
+  handoff, preserving Backspace and Enter in Neovim.
 - Preserve the existing stable $UpstreamVersion Vim/IME, UTF-16, and migration fixes.
 - Keep update checks non-blocking by selecting `Skip` by default.
 "@

@@ -2643,7 +2643,7 @@ dependencies = [
 
 [[package]]
 name = "codex-cli"
-version = "0.177.0-elevatedutf8-bashguard-vimime.qqz.1"
+version = "0.177.0-elevatedutf8-bashguard-vimime.qqz.2"
 dependencies = [
  "anyhow",
  "app_test_support",
