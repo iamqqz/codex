@@ -6,7 +6,7 @@
 | 适用平台 | Windows 11、Windows Terminal、原生 Windows（非 WSL） |
 | 回归版本 | Codex `0.175` 及后续定制版本 |
 | 正常版本 | Codex `0.174` |
-| 当前状态 | 已在本地 `custom/stable-0.177.0` 工作树修复，等待随定制版本发布 |
+| 当前状态 | 已修复并打包为 `qqz.2`（2026-12-14） |
 | 最新分析版本 | 官方 `rust-v0.177.4` |
 | 相关上游提交 | `779a54fd26c6f6d9d21dd6642d5b2b08f040df5d`，对应拉取请求 `#65367` |
 
@@ -153,3 +153,14 @@ CODEX_VIM_IME_SWITCH=1
 
 验证结果：Windows 控制台测试组 `11/11` 通过，其中原有点击、粘贴、启动选择
 器和残留 Enter 测试均保持通过。
+
+发布包：
+
+```text
+dist/codex-qqz-stable-0.177.0-bc9a4ef2-elevatedutf8-bashguard-vimime-qqz2-20261214-full.zip
+SHA-256 3032B425444AD60DB04E8E1CD7B5CFE5DC13673BCB82DB9EACF7ABEE96CD27D2
+```
+
+包内 `codex.exe` 版本为
+`codex-cli 0.177.0-elevatedutf8-bashguard-vimime.qqz.2`，来源提交
+`b0c974e7cebe8beeb9e0a0a593ca9c8dfb0183eb`。
