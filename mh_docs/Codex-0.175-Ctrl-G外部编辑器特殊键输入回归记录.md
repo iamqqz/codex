@@ -6,8 +6,8 @@
 | 适用平台 | Windows 11、Windows Terminal、原生 Windows（非 WSL） |
 | 回归版本 | Codex `0.175` 及后续定制版本 |
 | 正常版本 | Codex `0.174` |
-| 当前状态 | 未修复 |
-| 最新分析版本 | 官方 `rust-v0.177.3` |
+| 当前状态 | 已在本地 `custom/stable-0.177.0` 工作树修复，等待随定制版本发布 |
+| 最新分析版本 | 官方 `rust-v0.177.4` |
 | 相关上游提交 | `779a54fd26c6f6d9d21dd6642d5b2b08f040df5d`，对应拉取请求 `#65367` |
 
 ## 1. 问题现象
@@ -31,11 +31,12 @@ NVIM v0.12.5
 
 ## 2. 版本边界
 
-官方 `0.177.1`、`0.177.2`、`0.177.3` 均未修复该问题：
+官方 `0.177.1`、`0.177.2`、`0.177.3`、`0.177.4` 均未修复该问题：
 
 - `0.177.1` 的改动集中在内联音频上下文 Token 估算、安全缓冲界面和 Linux musl 兼容性；
 - `0.177.2` 只有 Git 标签，没有正式 GitHub Release，也没有 npm 安装版本；
 - `0.177.3` 的官方改动集中在 GPT-6.3 Astra 模型目录以及 Amazon Bedrock、Google Vertex AI 能力隐藏。
+- `0.177.4` 的功能改动只有 `#67501 Stop inheriting the source turn’s access program for composer predictions`，没有修改 Windows 控制台输入或外部编辑器交接。
 
 本地已获取 `rust-v0.177.3`，对应提交：
 
@@ -129,3 +130,26 @@ CODEX_VIM_IME_SWITCH=1
 
 在真实 Neovim 子进程能够稳定接收 `Backspace` 和 `Enter` 之前，不应再将此问题
 标记为已修复。
+
+## 7. 本地修复与验证
+
+修复位于 Windows 控制台输入会话管理：
+
+- 启动外部编辑器前，不再把 Codex 启动前的继承状态直接交给编辑器；统一关闭
+  `?9001`、清除 `ENABLE_VIRTUAL_TERMINAL_INPUT`，让 Neovim 接收原生 Win32
+  输入记录。
+- 被交接的原始输入会话不会丢失；外部编辑器退出后，Codex 将原始终端状态合并
+  到新会话，最终退出 Codex 时仍能恢复到启动前的 VT 输入状态。
+- 如果交接受阻或失败，原会话会重新压回状态栈，不会破坏后续重试。
+
+新增的 Windows 回归测试：
+
+- `editor_handoff_forces_native_input_mode_for_inherited_vt_console`：验证即使
+  Codex 启动前已启用 VT 输入，外部编辑器仍只看到原生输入记录模式。
+- `editor_handoff_child_reads_backspace_and_enter`：验证真实控制台子进程收到
+  `VK_BACK` 和 `VK_RETURN`，父进程没有继续消费输入。
+- `editor_handoff_accepts_real_nvim_special_keys`：使用 Neovim `0.12.5` 完成
+  普通输入、退格、回车和 `:wq`，验证保存内容为 `a\ncd\n`。
+
+验证结果：Windows 控制台测试组 `11/11` 通过，其中原有点击、粘贴、启动选择
+器和残留 Enter 测试均保持通过。

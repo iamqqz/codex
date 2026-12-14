@@ -25,10 +25,15 @@ pub(super) fn restored_input_mode(mode: u32, original: VirtualTerminalInput) -> 
 struct InputSession {
     original_vt: VirtualTerminalInput,
     original_reporting: Option<Win32InputMode>,
+    framing_active: bool,
 }
 
 #[cfg(windows)]
 static INPUT_SESSIONS: std::sync::Mutex<Vec<InputSession>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(windows)]
+static PENDING_HANDOFF_SESSIONS: std::sync::Mutex<Vec<InputSession>> =
+    std::sync::Mutex::new(Vec::new());
 
 #[cfg(windows)]
 fn current_input_mode() -> Option<(windows_sys::Win32::Foundation::HANDLE, u32)> {
@@ -54,12 +59,29 @@ fn current_input_mode() -> Option<(windows_sys::Win32::Foundation::HANDLE, u32)>
 pub(super) fn set_input_record_mode() -> std::io::Result<()> {
     use windows_sys::Win32::System::Console::SetConsoleMode;
 
+    let pending_handoff = PENDING_HANDOFF_SESSIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .pop();
     let Some((handle, mode)) = current_input_mode() else {
+        if let Some(session) = pending_handoff {
+            PENDING_HANDOFF_SESSIONS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(session);
+        }
         return Ok(());
     };
     let requested_mode = input_record_mode(mode);
     if requested_mode != mode && unsafe { SetConsoleMode(handle, requested_mode) } == 0 {
-        return Err(std::io::Error::last_os_error());
+        let err = std::io::Error::last_os_error();
+        if let Some(session) = pending_handoff {
+            PENDING_HANDOFF_SESSIONS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(session);
+        }
+        return Err(err);
     }
 
     let original = if mode & ENABLE_VIRTUAL_TERMINAL_INPUT != 0 {
@@ -67,12 +89,16 @@ pub(super) fn set_input_record_mode() -> std::io::Result<()> {
     } else {
         VirtualTerminalInput::Disabled
     };
+    let (original_vt, original_reporting) = pending_handoff.map_or((original, None), |session| {
+        (session.original_vt, session.original_reporting)
+    });
     INPUT_SESSIONS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .push(InputSession {
-            original_vt: original,
-            original_reporting: None,
+            original_vt,
+            original_reporting,
+            framing_active: false,
         });
     Ok(())
 }
@@ -121,6 +147,7 @@ fn enable_framed_paste(original: Win32InputMode) -> std::io::Result<()> {
         return Err(err);
     }
     session.original_reporting.get_or_insert(original);
+    session.framing_active = true;
     Ok(())
 }
 
@@ -130,7 +157,7 @@ pub(crate) fn framed_paste_enabled() -> bool {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .last()
-        .is_some_and(|session| session.original_reporting.is_some())
+        .is_some_and(|session| session.framing_active)
 }
 
 #[cfg(windows)]
@@ -143,14 +170,51 @@ pub(super) fn ensure_input_mode() -> std::io::Result<()> {
     let sessions = INPUT_SESSIONS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let requested_mode = match sessions.last().and_then(|s| s.original_reporting) {
-        Some(_) => mode | ENABLE_VIRTUAL_TERMINAL_INPUT,
-        None => input_record_mode(mode),
+    let requested_mode = match sessions.last() {
+        Some(session) if session.framing_active => mode | ENABLE_VIRTUAL_TERMINAL_INPUT,
+        _ => input_record_mode(mode),
     };
     if requested_mode != mode && unsafe { SetConsoleMode(handle, requested_mode) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
 
+    Ok(())
+}
+
+/// Give an external console program native input records while Codex keeps ownership of the
+/// session's original modes for the final restore.
+#[cfg(windows)]
+pub(super) fn suspend_input_mode_for_handoff() -> std::io::Result<()> {
+    use windows_sys::Win32::System::Console::SetConsoleMode;
+
+    let mut sessions = INPUT_SESSIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(original) = sessions.pop() else {
+        return Ok(());
+    };
+
+    let reporting_was_enabled = original.framing_active;
+    if reporting_was_enabled && let Err(err) = set_reporting(Win32InputMode::Disabled) {
+        sessions.push(original);
+        return Err(err);
+    }
+    if let Some((handle, mode)) = current_input_mode() {
+        let requested_mode = input_record_mode(mode);
+        if requested_mode != mode && unsafe { SetConsoleMode(handle, requested_mode) } == 0 {
+            let err = std::io::Error::last_os_error();
+            if reporting_was_enabled {
+                let _ = set_reporting(Win32InputMode::Enabled);
+            }
+            sessions.push(original);
+            return Err(err);
+        }
+    }
+
+    PENDING_HANDOFF_SESSIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(original);
     Ok(())
 }
 

@@ -384,7 +384,13 @@ fn restore_common(
         first_error.get_or_insert(err);
     }
     #[cfg(windows)]
-    if let Err(err) = windows_console::restore_input_mode() {
+    let input_restore_result = if matches!(raw_mode_restore, RawModeRestore::Keep) {
+        windows_console::suspend_input_mode_for_handoff()
+    } else {
+        windows_console::restore_input_mode()
+    };
+    #[cfg(windows)]
+    if let Err(err) = input_restore_result {
         first_error.get_or_insert(err);
     }
     let mut out = stdout().lock();
