@@ -9,7 +9,10 @@ stable package from `main`, `custom/integration`, a detached checkout, or an unc
 - Creates or switches to `custom/stable-<version>` and performs a `--no-ff` merge.
 - Stops with exit code 2 when conflicts need manual resolution and resumes with `-Resume`.
 - Updates the workspace and CLI versions, refreshes `Cargo.lock`, and commits only release metadata.
-- Builds from a verified official Windows x64 package, then deploys to P15 and wkpc.
+- Builds from a verified official Windows x64 package and publishes a local preview named
+  `codexp` by default.
+- Updates the formal `codex` installation and remote hosts only through explicit deployment
+  options.
 
 Use the complete flow:
 
@@ -28,7 +31,7 @@ If a merge conflict is reported, resolve the listed files, stage them, and rerun
 - The current branch is `custom/stable-<workspace version>`.
 - The worktree is clean.
 - `HEAD` descends from `rust-v<workspace version>`.
-- `origin/main` is not an ancestor of `HEAD`.
+- `origin/custom/integration` is not an ancestor of `HEAD`.
 - The workspace metadata and requested release version agree.
 
 Every package must carry a feature name or qqz build suffix, for example:
@@ -59,3 +62,37 @@ Build and package:
 
 Packages produced from `custom/integration` are test artifacts only and must never be deployed to
 P15 or wkpc as stable releases.
+
+## Local Preview
+
+Every stable update publishes an isolated preview command named `codexp` before any remote
+deployment. The preview lives under the current user's local application data, has its own
+versioned release directory and `current` junction, and does not change the formal `codex`
+installation. The preview publisher adds the stable `current\bin` path to the user `PATH` on the
+first publication.
+
+The normal update flow already invokes the preview publisher. To republish an existing release
+manifest without rebuilding:
+
+```powershell
+.\scripts\publish-codex-preview.ps1 `
+  -ManifestPath .\dist\ops\deploy-custom-stable-<release>.json `
+  -Name codexp
+```
+
+Open a new terminal after the first publication, then run:
+
+```powershell
+codexp --version
+codexp
+```
+
+Keep the preview assigned to `codexp` until the user has tried and accepted it. After acceptance,
+remote deployment must be requested explicitly:
+
+```powershell
+.\scripts\update-codex-stable.ps1 `
+  -Version <version> `
+  -BuildNumber <build> `
+  -DeployTargets P15,Wkpc
+```

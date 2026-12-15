@@ -4,14 +4,16 @@ param(
     [ValidatePattern('^\d+\.\d+\.\d+$')]
     [string]$Version,
     [string]$UpstreamRemote = "upstream",
-    [string]$ForbiddenRef = "origin/main",
+    [string]$ForbiddenRef = "origin/custom/integration",
     [string]$FeatureName = "elevatedutf8-bashguard-vimime",
     [ValidateRange(1, 999)]
     [int]$BuildNumber = 1,
     [ValidateSet("release", "quick-release")]
     [string]$Profile = "release",
     [ValidateSet("P15", "Wkpc")]
-    [string[]]$DeployTargets = @("P15", "Wkpc"),
+    [string[]]$DeployTargets = @(),
+    [ValidatePattern('^[a-z][a-z0-9-]*$')]
+    [string]$PreviewName = "codexp",
     [string]$RemoteHost = "10.126.126.2",
     [string]$RemoteUser = "qiaozhu",
     [ValidateRange(1, 65535)]
@@ -19,6 +21,7 @@ param(
     [string]$RemoteDirectory = "E:\entrust\mypc\codex",
     [string]$KnownHosts = "",
     [switch]$SkipDeploy,
+    [switch]$SkipPreview,
     [switch]$Offline,
     [switch]$Resume,
     [switch]$DryRun
@@ -113,6 +116,9 @@ function Save-State {
         featureName = $FeatureName
         buildNumber = $BuildNumber
         profile = $Profile
+        previewName = $PreviewName
+        skipPreview = [bool]$SkipPreview
+        deployTargets = @($DeployTargets)
         offline = [bool]$Offline
         savedAt = (Get-Date).ToString("o")
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $statePath -Encoding UTF8
@@ -474,6 +480,16 @@ try {
     $localManifest = Join-Path $opsRoot "deploy-$releaseName.json"
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $localManifest -Encoding UTF8
 
+    if (-not $SkipPreview) {
+        Write-Step "Publishing local preview $PreviewName"
+        & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot "publish-codex-preview.ps1") `
+            -ManifestPath $localManifest `
+            -Name $PreviewName
+        if ($LASTEXITCODE -ne 0) {
+            throw "Local preview publication failed with exit code $LASTEXITCODE."
+        }
+    }
+
     if (-not $SkipDeploy -and $DeployTargets.Count -gt 0) {
         if ($DeployTargets -contains "P15") {
             Write-Step "Deploying to P15"
@@ -511,6 +527,7 @@ try {
         sourceCommit = $sourceCommit
         package = $outputPackage
         packageSha256 = $provenance.packageSha256
+        previewName = if ($SkipPreview) { $null } else { $PreviewName }
         deployTargets = @($DeployTargets | Where-Object { -not $SkipDeploy })
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $opsRoot "update-stable-$Version.complete.json") -Encoding UTF8
     if (Test-Path -LiteralPath $statePath) {
