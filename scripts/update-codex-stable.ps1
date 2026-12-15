@@ -119,7 +119,7 @@ function Save-State {
 }
 
 function Assert-CleanWorktree {
-    $changes = Get-WorktreeChanges
+    $changes = @(Get-WorktreeChanges)
     if ($changes.Count -ne 0) {
         throw "The worktree must be clean before starting or resuming update automation.`n$($changes -join "`n")"
     }
