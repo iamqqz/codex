@@ -128,11 +128,11 @@ function Assert-CleanWorktree {
 function Set-WorkspaceVersion {
     $manifest = Join-Path $repoRoot "codex-rs\Cargo.toml"
     $content = Get-Content -Raw -LiteralPath $manifest
-    $pattern = [regex]::new('(?m)(^\[workspace\.package\]\s+version\s*=\s*")[^"]+(")')
-    $updated = $pattern.Replace($content, "`${1}$Version`${2}", 1)
-    if ($updated -eq $content) {
+    $pattern = [regex]::new('(?m)(^\[workspace\.package\]\s+version\s*=\s*")([^"]+)(")')
+    if (-not $pattern.IsMatch($content)) {
         throw "Failed to update workspace version in $manifest."
     }
+    $updated = $pattern.Replace($content, "`${1}$Version`${3}", 1)
     Write-Utf8NoBom -Path $manifest -Content $updated
 }
 
@@ -144,11 +144,11 @@ function Set-CliVersion {
         $pattern = [regex]::new('(?m)^version\.workspace\s*=\s*true\s*$')
         $updated = $pattern.Replace($content, "version = `"$cliVersion`"", 1)
     } else {
-        $pattern = [regex]::new('(?m)(^version\s*=\s*")[^"]+(")')
-        $updated = $pattern.Replace($content, "`${1}$cliVersion`${2}", 1)
-    }
-    if ($updated -eq $content) {
-        throw "Failed to update codex-cli version in $manifest."
+        $pattern = [regex]::new('(?m)(^version\s*=\s*")([^"]+)(")')
+        if (-not $pattern.IsMatch($content)) {
+            throw "Failed to update codex-cli version in $manifest."
+        }
+        $updated = $pattern.Replace($content, "`${1}$cliVersion`${3}", 1)
     }
     Write-Utf8NoBom -Path $manifest -Content $updated
 }
