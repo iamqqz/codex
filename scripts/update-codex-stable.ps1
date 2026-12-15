@@ -427,21 +427,28 @@ try {
     $deployScript = Join-Path $PSScriptRoot "deploy-codex-release.ps1"
 
     Write-Step "Building stable package"
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "build-codex-stable-release.ps1") `
-        -RepoRoot $repoRoot `
-        -UpstreamVersion $Version `
-        -ExpectedBranch $branchName `
-        -BaseTag $tagName `
-        -ForbiddenRef $ForbiddenRef `
-        -FeatureName $FeatureName `
-        -BuildNumber $BuildNumber `
-        -PackageVersion $packageVersion `
-        -CliPackageVersion $cliVersion `
-        -BasePackage $basePackage.Path `
-        -ExpectedBaseHash $basePackage.Sha256 `
-        -OutputPackage $outputPackage `
-        -Profile $Profile `
-        -Offline:$Offline
+    $buildArguments = @(
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-File", (Join-Path $PSScriptRoot "build-codex-stable-release.ps1"),
+        "-RepoRoot", $repoRoot,
+        "-UpstreamVersion", $Version,
+        "-ExpectedBranch", $branchName,
+        "-BaseTag", $tagName,
+        "-ForbiddenRef", $ForbiddenRef,
+        "-FeatureName", $FeatureName,
+        "-BuildNumber", [string]$BuildNumber,
+        "-PackageVersion", $packageVersion,
+        "-CliPackageVersion", $cliVersion,
+        "-BasePackage", $basePackage.Path,
+        "-ExpectedBaseHash", $basePackage.Sha256,
+        "-OutputPackage", $outputPackage,
+        "-Profile", $Profile
+    )
+    if ($Offline) {
+        $buildArguments += "-Offline"
+    }
+    & powershell.exe @buildArguments
     if ($LASTEXITCODE -ne 0) {
         throw "Stable package build failed with exit code $LASTEXITCODE."
     }
