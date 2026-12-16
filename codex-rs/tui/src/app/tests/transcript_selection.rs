@@ -53,6 +53,14 @@ async fn text_selection_temporarily_replaces_the_rendered_backtrack_highlight() 
     };
     let (backtrack, highlighted) = render(&mut app);
     assert_eq!(highlighted, prompt);
+    let accent = crate::style::accent_style().fg;
+    assert!(
+        backtrack
+            .content
+            .iter()
+            .filter(|cell| { cell.modifier.contains(ratatui::style::Modifier::REVERSED) })
+            .all(|cell| cell.style().fg == accent)
+    );
 
     app.handle_tui_event(
         &mut tui,

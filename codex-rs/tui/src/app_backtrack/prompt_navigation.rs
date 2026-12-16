@@ -3,6 +3,7 @@
 use super::*;
 use crate::bottom_pane::TranscriptFooter;
 use crate::footer_hint::first_fitting_line;
+use ratatui::style::Styled;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
 
@@ -50,7 +51,7 @@ impl App {
                 ("Browsing", Vec::new()),
             ]
             .map(|(label, hints)| {
-                let mut line = Line::from(label.fg(crate::style::accent_color()));
+                let mut line = Line::from(label.set_style(crate::style::accent_style()));
                 for (keys, action) in hints {
                     line.spans.push(" · ".dim());
                     line.spans.extend(crate::key_hint::key_label_spans(&keys));

@@ -1043,6 +1043,23 @@ impl TextLayout {
         buf: &mut Buffer,
         start_row: usize,
     ) {
+        self.highlight_with_style(
+            range,
+            area,
+            buf,
+            start_row,
+            Style::default().add_modifier(Modifier::REVERSED),
+        );
+    }
+
+    pub(super) fn highlight_with_style(
+        &self,
+        range: Range<usize>,
+        area: Rect,
+        buf: &mut Buffer,
+        start_row: usize,
+        style: Style,
+    ) {
         for (screen_row, row) in self.visible_rows(area, start_row) {
             if let Some(visual) = &row.visual {
                 for (column, bytes) in visual.offsets.iter().enumerate() {
@@ -1051,8 +1068,7 @@ impl TextLayout {
                         && row.source.start + bytes.start < range.end
                         && row.source.start + bytes.end > range.start
                     {
-                        buf[(area.x + x as u16, area.y + screen_row)]
-                            .set_style(Style::default().add_modifier(Modifier::REVERSED));
+                        buf[(area.x + x as u16, area.y + screen_row)].set_style(style);
                     }
                 }
                 continue;
@@ -1068,7 +1084,7 @@ impl TextLayout {
                         column..(column + width).min(usize::from(row.content_width))
                     {
                         buf[(area.x + selected_column as u16, area.y + screen_row)]
-                            .set_style(Style::default().add_modifier(Modifier::REVERSED));
+                            .set_style(style);
                     }
                 }
                 column += width;

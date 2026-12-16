@@ -42,6 +42,8 @@ use crate::tui::SelectionCopy;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Position as ScreenPosition;
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
+use ratatui::style::Style;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
 use ratatui::widgets::Clear;
@@ -144,6 +146,7 @@ pub(crate) struct TranscriptView {
     mode: HistoryRenderMode,
     pub(crate) history: TranscriptHistoryState,
     highlight: Option<usize>,
+    highlight_style: Style,
     saved_position: Option<Position>,
     unseen_activity: bool,
     tail_visible: bool,
@@ -196,6 +199,7 @@ impl Default for TranscriptView {
             mode: HistoryRenderMode::Rich,
             history: TranscriptHistoryState::Idle,
             highlight: None,
+            highlight_style: Style::default().add_modifier(Modifier::REVERSED),
             saved_position: None,
             unseen_activity: false,
             tail_visible: true,
@@ -429,7 +433,13 @@ impl TranscriptView {
             self.render_disclosure(&activity_ids, &layout, row, row_area, buf);
             if self.highlight == Some(index) && self.selection.is_none() && !self.search.is_active()
             {
-                layout.highlight(0..layout.text().len(), row_area, buf, row);
+                layout.highlight_with_style(
+                    0..layout.text().len(),
+                    row_area,
+                    buf,
+                    row,
+                    self.highlight_style,
+                );
             }
             self.visible.push(VisibleRow {
                 index,
@@ -888,6 +898,11 @@ impl TranscriptView {
 
     pub(crate) fn set_highlight(&mut self, index: Option<usize>) {
         self.highlight = index;
+        self.highlight_style = if index.is_some() {
+            crate::style::accent_style().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default().add_modifier(Modifier::REVERSED)
+        };
     }
 
     pub(crate) fn needs_history(&mut self, cells: &[Arc<dyn HistoryCell>]) -> bool {

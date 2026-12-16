@@ -2,7 +2,7 @@
 source: tui/src/bottom_pane/chat_composer.rs
 expression: terminal.backend()
 ---
-"  REPLACE  ·  Esc: Normal                                                                           "
+"┌ REPLACE · Esc: Normal ───────────────────────────────────────────────────────────────────────────┐"
 "│›[Pasted Content 1001 chars]                                                                      │"
 "│                                                                                                  │"
 "│                                                                                                  │"

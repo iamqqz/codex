@@ -366,9 +366,7 @@ use ratatui::style::Stylize;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use ratatui::widgets::Block;
-use ratatui::widgets::BorderType;
 use ratatui::widgets::Borders;
-use ratatui::widgets::Clear;
 use ratatui::widgets::Paragraph;
 use ratatui::widgets::StatefulWidgetRef;
 use ratatui::widgets::Widget;
@@ -4738,16 +4736,15 @@ impl Renderable for ChatComposer {
     }
 }
 
-/// Per-composer mode shown as a full-width strip on the input frame.
+/// Per-composer mode shown inline in the input frame's top border.
 ///
-/// Vim modes reuse the established prompt and footer colors. The backtrack confirmation state
-/// stays in Normal mode's accent and uses a double border to distinguish the extra Esc press.
+/// Vim modes reuse the established prompt and footer colors for the label background and frame
+/// lines. Waiting for the second Esc uses the plain frame without color.
 #[derive(Clone, Copy)]
 struct ComposerModeBanner {
     label: &'static str,
     detail: &'static str,
-    accent: Color,
-    border_type: BorderType,
+    accent: Option<Color>,
 }
 
 impl ChatComposer {
@@ -4966,14 +4963,10 @@ impl ChatComposer {
         let style = user_message_style();
         let mut block = Block::default().style(style);
         if let Some(banner) = mode_banner {
-            block = block
-                .borders(Borders::ALL)
-                .border_type(banner.border_type)
-                .border_style(
-                    Style::default()
-                        .fg(banner.accent)
-                        .add_modifier(Modifier::BOLD),
-                );
+            let border_style = banner.accent.map_or_else(Style::default, |accent| {
+                Style::default().fg(accent).add_modifier(Modifier::BOLD)
+            });
+            block = block.borders(Borders::ALL).border_style(border_style);
         } else if style.bg.is_none() && !textarea_rect.is_empty() {
             // Mark the padding without guessing a fill that could hide the terminal's cursor.
             let gray = crate::terminal_palette::best_color((128, 128, 128));
@@ -5171,21 +5164,17 @@ impl ChatComposer {
 impl ChatComposer {
     fn composer_mode_banner(&self) -> Option<ComposerModeBanner> {
         let mode = self.vim_mode_indicator_span();
-        let accent = mode
-            .as_ref()
-            .and_then(|mode| mode.style.fg)
-            .unwrap_or_else(crate::style::accent_color);
 
         if self.footer.esc_backtrack_hint {
             return Some(ComposerModeBanner {
                 label: "ESC AGAIN",
                 detail: "press Esc again to edit previous message",
-                accent,
-                border_type: BorderType::Double,
+                accent: None,
             });
         }
 
         let mode = mode?;
+        let accent = mode.style.fg;
         let (label, detail) = match mode.content.as_ref() {
             "NORMAL" => ("NORMAL", ""),
             "INSERT" => ("INSERT", "Esc: Normal"),
@@ -5196,7 +5185,6 @@ impl ChatComposer {
             label,
             detail,
             accent,
-            border_type: BorderType::Plain,
         })
     }
 
@@ -5210,25 +5198,28 @@ impl ChatComposer {
             return;
         }
 
-        let foreground = crate::style::readable_color_on(Color::Black, Some(banner.accent));
-        let style = Style::default()
-            .fg(foreground)
-            .bg(banner.accent)
-            .add_modifier(Modifier::BOLD);
+        let style = banner.accent.map_or_else(
+            || Style::default().add_modifier(Modifier::BOLD),
+            |accent| {
+                let foreground = crate::style::readable_color_on(Color::Black, Some(accent));
+                Style::default()
+                    .fg(foreground)
+                    .bg(accent)
+                    .add_modifier(Modifier::BOLD)
+            },
+        );
         let text = if banner.detail.is_empty() {
-            format!("  {}  ", banner.label)
+            format!(" {} ", banner.label)
         } else {
-            format!("  {}  ·  {}  ", banner.label, banner.detail)
+            format!(" {} · {} ", banner.label, banner.detail)
         };
-        let top = Rect {
-            height: 1,
-            ..composer_rect
-        };
-        Clear.render(top, buf);
-        buf.set_style(top, style);
-        Paragraph::new(Line::from(Span::styled(text, style)))
-            .style(style)
-            .render(top, buf);
+        let label = Span::styled(text, style);
+        buf.set_span(
+            composer_rect.x.saturating_add(1),
+            composer_rect.y,
+            &label,
+            composer_rect.width.saturating_sub(2),
+        );
     }
 }
 
@@ -6853,7 +6844,7 @@ mod tests {
 
         let (mut composer, _rx) = new_test_composer();
         let area = Rect::new(0, 0, 80, 10);
-        let render_banner = |composer: &ChatComposer| {
+        let render_banner = |composer: &ChatComposer, needle: &str| {
             let mut buf = Buffer::empty(area);
             composer.render(area, &mut buf);
             let layout = composer.layout_with_options(area, ComposerRenderOptions::default());
@@ -6865,8 +6856,12 @@ mod tests {
             let text = (top.x..top.right())
                 .map(|x| buf[(x, top.y)].symbol())
                 .collect::<String>();
+            let label_bg = (top.x..top.right())
+                .find(|x| buf[(*x, top.y)].symbol() == needle)
+                .and_then(|x| buf[(x, top.y)].style().bg);
             (
                 text,
+                label_bg,
                 buf[(top.x, top.y)].style().bg,
                 buf[(composer_rect.x, composer_rect.y + 1)].style().fg,
                 buf[(composer_rect.x, composer_rect.y + 1)]
@@ -6879,40 +6874,53 @@ mod tests {
         };
 
         composer.set_vim_enabled(/*enabled*/ true);
-        assert_eq!(
-            render_banner(&composer),
-            (
-                "  NORMAL  ".to_string() + &" ".repeat(70),
-                Some(Color::Magenta),
-                Some(Color::Magenta),
-                "│".to_string(),
-                Some(Color::Magenta),
-            )
-        );
+        let (
+            normal_banner,
+            normal_label_bg,
+            normal_top_bg,
+            normal_left,
+            normal_left_symbol,
+            normal_bottom,
+        ) = render_banner(&composer, "N");
+        let is_uncolored = |color: Option<Color>| color.is_none() || color == Some(Color::Reset);
+        assert!(normal_banner.starts_with("┌ NORMAL "));
+        assert_eq!(normal_label_bg, Some(Color::Magenta));
+        assert!(is_uncolored(normal_top_bg));
+        assert_eq!(normal_left, Some(Color::Magenta));
+        assert_eq!(normal_left_symbol, "│");
+        assert_eq!(normal_bottom, Some(Color::Magenta));
 
         composer.handle_key_event(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
-        let (insert_banner, insert_bg, insert_left, _, insert_bottom) = render_banner(&composer);
+        let (insert_banner, insert_label_bg, _, insert_left, _, insert_bottom) =
+            render_banner(&composer, "I");
         assert!(insert_banner.contains("INSERT"));
         assert!(insert_banner.contains("Esc: Normal"));
-        assert_eq!(insert_bg, Some(Color::Green));
+        assert_eq!(insert_label_bg, Some(Color::Green));
         assert_eq!(insert_left, Some(Color::Green));
         assert_eq!(insert_bottom, Some(Color::Green));
 
         composer.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         composer.set_esc_backtrack_hint(/*show*/ true);
-        let (waiting_banner, waiting_bg, waiting_left, waiting_left_symbol, waiting_bottom) =
-            render_banner(&composer);
+        let (
+            waiting_banner,
+            waiting_label_bg,
+            _,
+            waiting_left,
+            waiting_left_symbol,
+            waiting_bottom,
+        ) = render_banner(&composer, "E");
         assert!(waiting_banner.contains("ESC AGAIN"));
         assert!(waiting_banner.contains("press Esc again to edit previous message"));
-        assert_eq!(waiting_bg, Some(Color::Magenta));
-        assert_eq!(waiting_left, Some(Color::Magenta));
-        assert_eq!(waiting_left_symbol, "║");
-        assert_eq!(waiting_bottom, Some(Color::Magenta));
+        assert!(is_uncolored(waiting_label_bg));
+        assert!(is_uncolored(waiting_left));
+        assert_eq!(waiting_left_symbol, "│");
+        assert!(is_uncolored(waiting_bottom));
 
         composer.set_vim_enabled(/*enabled*/ false);
-        let (waiting_without_vim, waiting_without_vim_bg, _, _, _) = render_banner(&composer);
+        let (waiting_without_vim, waiting_without_vim_label_bg, _, _, _, _) =
+            render_banner(&composer, "E");
         assert!(waiting_without_vim.contains("ESC AGAIN"));
-        assert_eq!(waiting_without_vim_bg, Some(crate::style::accent_color()));
+        assert!(is_uncolored(waiting_without_vim_label_bg));
     }
 
     #[test]
