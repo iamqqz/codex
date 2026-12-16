@@ -40,6 +40,17 @@ Every package must carry a feature name or qqz build suffix, for example:
 <version>-stable.<base-commit>.elevatedutf8-bashguard-vimime.qqz.<build>
 ```
 
+The distributable ZIP uses a shorter filename:
+
+```text
+codex-qqz-<version>-qqz<build>-<yyyymmdd>.zip
+```
+
+The full feature name, upstream base commit, and source commit remain in the package's
+`BUILD_PROVENANCE.json`, sidecar provenance file, and deployment manifest, so shortening the
+filename does not remove traceability. The official base package keeps its original
+`codex-qqz-stable-...-full.zip` name.
+
 The release script records the branch, source commit, base tag/commit, forbidden ref/commit, build
 profile, binary hashes, and built-at timestamp in both `BUILD_INFO.txt` and
 `BUILD_PROVENANCE.json`. A sidecar `<package>.provenance.json` records the archive hash.

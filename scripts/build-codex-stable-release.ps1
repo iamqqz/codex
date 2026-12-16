@@ -134,7 +134,7 @@ if ([string]::IsNullOrWhiteSpace($BasePackage)) {
 }
 if ([string]::IsNullOrWhiteSpace($OutputPackage)) {
     $stamp = Get-Date -Format "yyyyMMdd"
-    $OutputPackage = Join-Path $RepoRoot "dist\codex-qqz-stable-$UpstreamVersion-$baseCommitForName-$FeatureName-qqz$BuildNumber-$stamp-full.zip"
+    $OutputPackage = Join-Path $RepoRoot "dist\codex-qqz-$UpstreamVersion-qqz$BuildNumber-$stamp.zip"
 }
 
 $versionPattern = [regex]::Escape($UpstreamVersion)

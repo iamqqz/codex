@@ -427,8 +427,9 @@ try {
     $sourceCommit = Invoke-GitScalar -Arguments @("rev-parse", "HEAD")
     $cliVersion = "$Version-$FeatureName.qqz.$BuildNumber"
     $packageVersion = "$Version-stable.$baseShort.$FeatureName.qqz.$BuildNumber"
-    $outputPackage = Join-Path $distRoot "codex-qqz-stable-$Version-$baseShort-$FeatureName-qqz$BuildNumber-$(Get-Date -Format 'yyyyMMdd')-full.zip"
-    $releaseName = "custom-stable-$Version-$baseShort-$FeatureName-qqz$BuildNumber-$(Get-Date -Format 'yyyyMMdd')"
+    $packageDate = Get-Date -Format "yyyyMMdd"
+    $outputPackage = Join-Path $distRoot "codex-qqz-$Version-qqz$BuildNumber-$packageDate.zip"
+    $releaseName = "codex-qqz-$Version-qqz$BuildNumber-$packageDate"
     $basePackage = Prepare-BasePackage
     $deployScript = Join-Path $PSScriptRoot "deploy-codex-release.ps1"
 
