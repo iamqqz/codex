@@ -48,8 +48,8 @@ use crossterm::event::KeyModifiers;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
+use ratatui::style::Modifier;
 use ratatui::style::Style;
-use ratatui::style::Stylize;
 use ratatui::text::Span;
 use ratatui::widgets::StatefulWidgetRef;
 use ratatui::widgets::WidgetRef;
@@ -486,14 +486,14 @@ impl TextArea {
 
     /// Return the mode badge rendered at the left edge of the input.
     pub(crate) fn vim_prompt_span(&self) -> Option<Span<'static>> {
-        if !self.vim_enabled {
-            return None;
-        }
-        Some(match self.vim_mode {
-            VimMode::Normal => "›".black().on_magenta().bold(),
-            VimMode::Insert => "›".black().on_green().bold(),
-            VimMode::Replace => "›".black().on_cyan().bold(),
-        })
+        let color = self.vim_mode_color()?;
+        Some(Span::styled(
+            "›",
+            Style::default()
+                .fg(Color::Black)
+                .bg(color)
+                .add_modifier(Modifier::BOLD),
+        ))
     }
 
     /// Return whether Escape should be intercepted before composer-level routing.
@@ -528,13 +528,20 @@ impl TextArea {
 
     /// Return the styled footer indicator for the active Vim editing mode.
     pub(crate) fn vim_mode_indicator_span(&self) -> Option<Span<'static>> {
-        if !self.vim_enabled {
-            return None;
-        }
-        Some(match self.vim_mode {
-            VimMode::Normal => "NORMAL".magenta(),
-            VimMode::Insert => "INSERT".green(),
-            VimMode::Replace => "REPLACE".cyan(),
+        let color = self.vim_mode_color()?;
+        let label = match self.vim_mode {
+            VimMode::Normal => "NORMAL",
+            VimMode::Insert => "INSERT",
+            VimMode::Replace => "REPLACE",
+        };
+        Some(Span::styled(label, Style::default().fg(color)))
+    }
+
+    fn vim_mode_color(&self) -> Option<Color> {
+        self.vim_enabled.then_some(match self.vim_mode {
+            VimMode::Normal => Color::Magenta,
+            VimMode::Insert => Color::Green,
+            VimMode::Replace => Color::Cyan,
         })
     }
 
