@@ -310,13 +310,13 @@ function Get-RemoteConfigurationScript {
     $restartHelper = @'
 param(
     [string]$Kind,
-    [string]$Runner
+    [string]$Runner,
+    [string]$LogPath
 )
 $ErrorActionPreference = "Stop"
-$root = "C:\ProgramData\CodexAppServer"
-$log = Join-Path $root "logs\default-directory-restart.log"
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogPath) | Out-Null
 Start-Sleep -Seconds 3
-"$(Get-Date -Format o) restarting $Kind $Runner" | Add-Content -LiteralPath $log
+"$(Get-Date -Format o) restarting $Kind $Runner" | Add-Content -LiteralPath $LogPath
 if ($Kind -eq "service") {
     Restart-Service -Name $Runner -Force
 }
@@ -336,19 +336,66 @@ Unregister-ScheduledTask `
 '@
 
     $registerRestart = @"
-`$helperPath = 'C:\ProgramData\CodexAppServer\restart-for-default-directory.ps1'
+`$isUserTask = '$($Target.Kind)' -eq 'user-task'
+if (`$isUserTask) {
+    `$helperRoot = Join-Path `$env:LOCALAPPDATA 'CodexAppServer'
+    `$helperPath = Join-Path `$helperRoot 'restart-for-default-directory.ps1'
+    `$logPath = Join-Path `$helperRoot 'logs\default-directory-restart.log'
+}
+else {
+    `$helperRoot = 'C:\ProgramData\CodexAppServer'
+    `$helperPath = Join-Path `$helperRoot 'restart-for-default-directory.ps1'
+    `$logPath = Join-Path `$helperRoot 'logs\default-directory-restart.log'
+}
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent `$helperPath), (Split-Path -Parent `$logPath) | Out-Null
 [IO.File]::WriteAllText(
     `$helperPath,
     `$restartHelper,
     (New-Object Text.UTF8Encoding(`$false))
 )
-`$restartArguments = "-NoProfile -ExecutionPolicy Bypass -File `$helperPath -Kind $($Target.Kind) -Runner $($Target.Runner)"
+`$restartArguments = "-NoProfile -ExecutionPolicy Bypass -File `$helperPath -Kind $($Target.Kind) -Runner $($Target.Runner) -LogPath `$logPath"
 `$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument `$restartArguments
-`$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+if (`$isUserTask) {
+    `$currentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    `$principal = New-ScheduledTaskPrincipal -UserId `$currentUser -LogonType Interactive -RunLevel Limited
+}
+else {
+    `$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+}
 `$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
 Register-ScheduledTask -TaskName 'CodexAppServerDefaultDirectoryRestart' -Action `$action -Principal `$principal -Settings `$settings -Force | Out-Null
 Start-ScheduledTask -TaskName 'CodexAppServerDefaultDirectoryRestart'
 "@
+
+    if ($Target.Kind -eq "user-task") {
+        return @"
+`$ErrorActionPreference = 'Stop'
+`$ProgressPreference = 'SilentlyContinue'
+`$WarningPreference = 'SilentlyContinue'
+`$InformationPreference = 'SilentlyContinue'
+`$directory = '$Directory'
+`$name = '$($Target.Runner)'
+`$restartHelper = @'
+$restartHelper
+'@
+New-Item -ItemType Directory -Force -Path `$directory | Out-Null
+`$task = Get-ScheduledTask -TaskName `$name
+`$serverAction = @(`$task.Actions)[-1]
+if (`$serverAction.Execute -like '*powershell.exe') {
+    throw "Task `$name does not end with the direct app-server action"
+}
+`$serverAction.WorkingDirectory = `$directory
+Set-ScheduledTask -TaskName `$name -Action `$task.Actions | Out-Null
+$registerRestart
+'@@CODEX_FLEET_RESULT@@' + ([ordered]@{
+    host = `$env:COMPUTERNAME
+    runner = `$name
+    kind = 'user-task'
+    directory = `$directory
+    restartScheduled = `$true
+} | ConvertTo-Json -Compress)
+"@
+    }
 
     if ($Target.Kind -eq "service") {
         return @"
@@ -375,6 +422,10 @@ $registerRestart
     restartScheduled = `$true
 } | ConvertTo-Json -Compress)
 "@
+    }
+
+    if ($Target.Kind -ne "task") {
+        throw "Unsupported app-server runner kind: $($Target.Kind)"
     }
 
     return @"
@@ -453,9 +504,15 @@ function Wait-AppServerConfiguration {
 `$ProgressPreference = 'SilentlyContinue'
 `$name = '$($Target.Runner)'
 `$directory = '$Directory'
+`$runnerHasDirectory = `$false
 if ('$($Target.Kind)' -eq 'service') {
     `$status = (Get-Service -Name `$name).Status.ToString()
     `$configured = (& 'D:\apps\nssm\nssm.exe' get `$name AppDirectory).Trim()
+}
+elseif ('$($Target.Kind)' -eq 'user-task') {
+    `$task = Get-ScheduledTask -TaskName `$name
+    `$status = `$task.State.ToString()
+    `$configured = [string](@(`$task.Actions)[-1].WorkingDirectory)
 }
 else {
     `$status = (Get-ScheduledTask -TaskName `$name).State.ToString()
