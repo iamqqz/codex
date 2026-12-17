@@ -142,6 +142,10 @@ impl AgentsOverviewView {
         ] {
             view.push(self.agents_keymap.primary_hint(action, bindings), label);
         }
+        view.entries.push(Shortcut {
+            key: key_hint::alt(KeyCode::Char('p')).display_label(),
+            action: "Project scope",
+        });
         let mut lines = vec!["Task shortcuts".bold().into(), Line::default()];
         lines.extend(crate::shortcut_help::group_lines(
             [navigate, tasks, view],

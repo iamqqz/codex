@@ -336,6 +336,15 @@ impl AgentsOverviewView {
         self.reconcile_command_center_selection();
     }
 
+    pub(in crate::app) fn toggle_project_filter(&mut self) {
+        let mut state = self.state();
+        state.current_project_only = !state.current_project_only;
+        state.scroll = 0;
+        state.wheel_scrolled = false;
+        drop(state);
+        self.reconcile_command_center_selection();
+    }
+
     pub(in crate::app) fn click_row(&mut self, point: Position) {
         let state = self.state();
         if state.rename_target.is_some()
@@ -343,6 +352,15 @@ impl AgentsOverviewView {
             || state.removal.is_some()
             || state.creating_worktree
         {
+            return;
+        }
+        if !state.editing_metadata()
+            && state
+                .project_filter_hit
+                .is_some_and(|rect| rect.contains(point))
+        {
+            drop(state);
+            self.toggle_project_filter();
             return;
         }
         if !state.editing_metadata()

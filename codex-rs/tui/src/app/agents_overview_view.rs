@@ -140,6 +140,8 @@ struct AgentsOverviewProjectGroup {
     heading: PathBuf,
 }
 
+type AgentsOverviewProjectKey = (PathBuf, PathBuf);
+
 impl AgentsOverviewProjectGroup {
     fn for_cwd(cwd: &Path, worktrees_enabled: bool) -> Self {
         if worktrees_enabled && let Some(identity) = codex_git_utils::repository_identity(cwd) {
@@ -198,6 +200,8 @@ pub(super) struct AgentsOverviewViewState {
     selection_offscreen: bool,
     list_width: u16,
     status_filter: usize,
+    project_filter_hit: Option<Rect>,
+    pub(super) current_project_only: bool,
     dot_slots: HashMap<String, usize>,
     help_top: Option<usize>,
     pub(super) input: TextArea,
@@ -221,6 +225,9 @@ pub(super) struct AgentsOverviewViewState {
     browse_dot_row: Option<usize>,
     searching: bool,
     pub(super) grouping: AgentsOverviewGrouping,
+    current_project_key: Option<AgentsOverviewProjectKey>,
+    pub(super) openers:
+        HashMap<crate::backend_id::ThreadKey, codex_app_server_protocol::ThreadOpener>,
     pub(super) rename_target: Option<ThreadId>,
     // The picker can finish this retained view when it selects the already active session.
     pub(super) completion: Option<ViewCompletion>,
@@ -442,6 +449,22 @@ impl AgentsOverviewView {
         view.state().completion = None;
         view.reconcile_command_center_selection();
         view
+    }
+
+    pub(super) fn set_current_project(&mut self, cwd: &Path) {
+        self.state().current_project_key =
+            Some(AgentsOverviewProjectGroup::for_cwd(cwd, self.worktrees_enabled).key);
+    }
+
+    pub(super) fn set_openers(
+        &mut self,
+        openers: &HashMap<crate::backend_id::ThreadKey, codex_app_server_protocol::ThreadOpener>,
+    ) {
+        self.state().openers = openers.clone();
+    }
+
+    fn project_filter_key_pressed(key: KeyEvent) -> bool {
+        KeyEvent::new(KeyCode::Char('p'), KeyModifiers::ALT).eq(&key)
     }
 
     pub(super) fn owns_nested_input(&self) -> bool {
@@ -987,7 +1010,8 @@ impl AgentsOverviewView {
         // its target. Movement still follows the keyboard selection.
         let hidden = self.state().selection_offscreen
             && !self.agents_keymap.resume.is_pressed(key)
-            && !self.agents_keymap.toggle_grouping.is_pressed(key);
+            && !self.agents_keymap.toggle_grouping.is_pressed(key)
+            && !Self::project_filter_key_pressed(key);
         let list_action = self
             .keymap
             .action_for(key)
@@ -1017,6 +1041,10 @@ impl AgentsOverviewView {
                 self.app_event_tx
                     .send(AppEvent::PersistAgentsOverviewGrouping(grouping));
             }
+            return;
+        }
+        if Self::project_filter_key_pressed(key) {
+            self.toggle_project_filter();
             return;
         }
         if self.agents_keymap.toggle_pin.is_pressed(key) {

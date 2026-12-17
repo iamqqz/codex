@@ -146,6 +146,67 @@ async fn starting_task_respects_the_status_filter() {
 }
 
 #[tokio::test]
+async fn project_scope_toggle_filters_the_existing_task_list() {
+    let app = make_test_app().await;
+    let current_id = ThreadId::new();
+    let other_id = ThreadId::new();
+    let mut current = overview_thread(
+        current_id,
+        /*parent_thread_id*/ None,
+        "Current project",
+        ThreadStatus::Idle,
+    );
+    current.cwd = app.config.cwd.clone().into();
+    let mut other = overview_thread(
+        other_id,
+        /*parent_thread_id*/ None,
+        "Other project",
+        ThreadStatus::Idle,
+    );
+    other.cwd = test_path_buf("/tmp/another-project").abs().into();
+
+    let mut view = app.agents_overview_view(vec![current, other], Some(current_id));
+    assert_eq!(view.visible_indices().len(), 2);
+
+    view.handle_key_event(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::ALT));
+    assert_eq!(view.visible_indices(), vec![0]);
+    assert!(screen(&view, /*width*/ 80, /*height*/ 16).contains("[This project]"));
+
+    view.toggle_project_filter();
+    assert_eq!(view.visible_indices().len(), 2);
+    assert!(screen(&view, /*width*/ 80, /*height*/ 16).contains("[All projects]"));
+}
+
+#[tokio::test]
+async fn task_row_shows_the_conversation_opener() {
+    let app = make_test_app().await;
+    let id = ThreadId::new();
+    let task = overview_thread(
+        id,
+        /*parent_thread_id*/ None,
+        "Shared task",
+        ThreadStatus::Idle,
+    );
+    let mut view = app.agents_overview_view(vec![task], Some(id));
+    let key = view.rows[0].backend_id.unwrap().thread(id);
+    let mut openers = std::collections::HashMap::new();
+    openers.insert(
+        key,
+        codex_app_server_protocol::ThreadOpener {
+            application: "Codex Desktop".to_string(),
+            version: None,
+            is_current_connection: false,
+        },
+    );
+    view.set_openers(&openers);
+    assert!(screen(&view, /*width*/ 100, /*height*/ 16).contains("open in Codex Desktop"));
+
+    openers.get_mut(&key).unwrap().is_current_connection = true;
+    view.set_openers(&openers);
+    assert!(screen(&view, /*width*/ 100, /*height*/ 16).contains("open here"));
+}
+
+#[tokio::test]
 async fn task_progress_follows_the_visible_status() {
     use crate::app::agents_overview_view::OpeningTask;
 

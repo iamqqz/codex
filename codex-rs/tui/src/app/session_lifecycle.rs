@@ -474,7 +474,10 @@ impl App {
         let archived = matches!(
             &prepared,
             PreparedAttachment::ReplayOnly {
-                read_only: Some(crate::chatwidget::ReadOnlyThread::Archived),
+                read_only: Some(super::archived_thread::ReadOnlyReason {
+                    reason: crate::chatwidget::ReadOnlyThread::Archived,
+                    ..
+                }),
                 ..
             }
         );
@@ -535,8 +538,9 @@ impl App {
                 cwd,
                 read_only,
             } => {
-                external_writer |=
-                    read_only == Some(crate::chatwidget::ReadOnlyThread::ExternalWriter);
+                external_writer |= read_only.as_ref().is_some_and(|read_only| {
+                    read_only.reason == crate::chatwidget::ReadOnlyThread::ExternalWriter
+                });
                 let mut session = self
                     .session_state_for_thread_read(thread_id, &thread, cwd)
                     .await;

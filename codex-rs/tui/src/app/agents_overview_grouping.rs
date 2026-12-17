@@ -161,6 +161,7 @@ impl AgentsOverviewView {
             .filter_map(|(index, row)| {
                 (state.rename_target == Some(row.thread_id)
                     || (state.includes_row(row)
+                        && self.matches_project_scope(index, &state)
                         && (search.is_empty() || matches_query(&row.thread, &search))
                         && state.includes_status(row.group)))
                 .then_some(index)
@@ -206,6 +207,19 @@ impl AgentsOverviewView {
             pinned.sort_by_key(|&index| self.rows[index].archived);
         }
         pinned
+    }
+
+    pub(super) fn matches_project_scope(
+        &self,
+        index: usize,
+        state: &AgentsOverviewViewState,
+    ) -> bool {
+        !state.current_project_only
+            || state.current_project_key.as_ref().is_none_or(|current| {
+                self.project_groups
+                    .get(index)
+                    .is_some_and(|group| group.key == *current)
+            })
     }
 
     pub(super) fn same_group(

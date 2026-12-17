@@ -210,19 +210,42 @@ impl Renderable for AgentsOverviewView {
         {
             group_label.push_str(&key);
         }
-        line(
-            vec![title.bold(), group_label.dim()],
-            inset(layout.header),
-            buf,
-        );
+        let project_scope = if state.current_project_only {
+            "  [This project]"
+        } else {
+            "  [All projects]"
+        };
+        let header = inset(layout.header);
+        let scope_x = header
+            .x
+            .saturating_add((title.width() + group_label.width()) as u16);
+        let scope_width = project_scope.width() as u16;
+        let show_project_scope = scope_x.saturating_add(scope_width) <= header.right();
+        state.project_filter_hit = show_project_scope.then(|| {
+            Rect::new(
+                scope_x,
+                header.y,
+                scope_width,
+                header.height.min(/*height*/ 1),
+            )
+        });
+        let mut header_spans = vec![title.bold(), group_label.dim()];
+        if show_project_scope {
+            header_spans.push(project_scope.dim());
+        }
+        line(header_spans, header, buf);
         let labels = TASK_FILTERS
             .iter()
             .map(|(label, group)| {
                 let count = self
                     .rows
                     .iter()
-                    .filter(|row| state.includes_row(row))
-                    .filter(|row| group.is_none_or(|group| group == row.group))
+                    .enumerate()
+                    .filter(|(index, row)| {
+                        self.matches_project_scope(*index, &state)
+                            && state.includes_row(row)
+                            && group.is_none_or(|group| group == row.group)
+                    })
                     .count();
                 format!("{label} {count}")
             })

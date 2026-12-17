@@ -23,6 +23,7 @@ use super::thread_input::ensure_direct_input_allowed;
 use super::thread_lifecycle::thread_closing_for_resume;
 use super::*;
 use crate::connection_rpc_gate::ConnectionRpcGate;
+use crate::error_code::SESSION_ALREADY_OPEN_ERROR_CODE;
 use crate::error_code::method_not_found;
 use crate::thread_image_references as images;
 use crate::thread_sample::SampleTask;
@@ -575,6 +576,7 @@ pub(crate) struct ThreadRequestProcessor {
     pub(super) thread_state_manager: ThreadStateManager,
     pub(super) thread_watch_manager: ThreadWatchManager,
     pub(super) thread_list_state_permit: Arc<ThreadListState>,
+    session_open_registry: SessionOpenRegistry,
     pub(super) thread_goal_processor: ThreadGoalRequestProcessor,
     pub(super) state_db: Option<StateDbHandle>,
     pub(super) log_db: Option<LogDbLayer>,
@@ -628,6 +630,7 @@ impl ThreadRequestProcessor {
     ) -> Self {
         Self {
             turn_cache: TurnCache::start(config.sqlite_config(), &thread_store),
+            session_open_registry: SessionOpenRegistry::new(&config.codex_home),
             auth_manager,
             thread_manager,
             outgoing,
@@ -669,6 +672,81 @@ impl ThreadRequestProcessor {
         )
         .await
         .map(|()| None)
+    }
+
+    fn claim_session_open_for(
+        registry: &SessionOpenRegistry,
+        thread_id: ThreadId,
+        connection_id: ConnectionId,
+        client_name: Option<&str>,
+        client_version: Option<&str>,
+    ) -> Result<SessionClaim, JSONRPCErrorError> {
+        registry
+            .claim(thread_id, connection_id, client_name, client_version)
+            .map_err(|error| match error {
+                ClaimError::AlreadyOpen(opener) => JSONRPCErrorError {
+                    code: SESSION_ALREADY_OPEN_ERROR_CODE,
+                    message: format!(
+                        "This conversation is already open in {}.",
+                        opener.application
+                    ),
+                    data: serde_json::to_value(opener).ok(),
+                },
+                ClaimError::Io(error) => {
+                    internal_error(format!("failed to claim conversation opener: {error}"))
+                }
+            })
+    }
+
+    fn claim_session_open(
+        &self,
+        thread_id: ThreadId,
+        connection_id: ConnectionId,
+        client_name: Option<&str>,
+        client_version: Option<&str>,
+    ) -> Result<SessionClaim, JSONRPCErrorError> {
+        Self::claim_session_open_for(
+            &self.session_open_registry,
+            thread_id,
+            connection_id,
+            client_name,
+            client_version,
+        )
+    }
+
+    async fn notify_session_opener_changed_for(
+        registry: &SessionOpenRegistry,
+        thread_state_manager: &ThreadStateManager,
+        outgoing: &OutgoingMessageSender,
+        thread_id: ThreadId,
+        excluded_connection: Option<ConnectionId>,
+    ) {
+        for connection_id in thread_state_manager.live_connection_ids().await {
+            if excluded_connection == Some(connection_id) {
+                continue;
+            }
+            let opener = registry.opener(thread_id, Some(connection_id));
+            outgoing
+                .send_server_notification_to_connections(
+                    &[connection_id],
+                    ServerNotification::ThreadOpenerChanged(ThreadOpenerChangedNotification {
+                        thread_id: thread_id.to_string(),
+                        opener,
+                    }),
+                )
+                .await;
+        }
+    }
+
+    async fn notify_session_opener_changed(&self, thread_id: ThreadId) {
+        Self::notify_session_opener_changed_for(
+            &self.session_open_registry,
+            &self.thread_state_manager,
+            &self.outgoing,
+            thread_id,
+            None,
+        )
+        .await;
     }
 
     pub(crate) async fn thread_unsubscribe(
@@ -1040,6 +1118,19 @@ impl ThreadRequestProcessor {
             .map(|response| Some(response.into()))
     }
 
+    pub(crate) async fn thread_open_list(
+        &self,
+        request_id: &ConnectionRequestId,
+        _params: ThreadOpenListParams,
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
+        Ok(Some(
+            ThreadOpenListResponse {
+                data: self.session_open_registry.list(request_id.connection_id),
+            }
+            .into(),
+        ))
+    }
+
     pub(crate) async fn thread_read(
         &self,
         request_id: &ConnectionRequestId,
@@ -1312,6 +1403,10 @@ impl ThreadRequestProcessor {
             .thread_state_manager
             .unsubscribe_connection_from_thread(thread_id, connection_id)
             .await;
+        let released_open = self.session_open_registry.release(thread_id, connection_id);
+        if released_open {
+            self.notify_session_opener_changed(thread_id).await;
+        }
 
         if self.thread_manager.get_thread(thread_id).await.is_err() {
             if !self.thread_state_manager.has_subscribers(thread_id).await {
@@ -1508,6 +1603,7 @@ impl ThreadRequestProcessor {
         let thread_store = Arc::clone(&self.thread_store);
         let initial_config_warnings = Arc::clone(&self.initial_config_warnings);
         let outgoing = Arc::clone(&listener_task_context.outgoing);
+        let session_open_registry = self.session_open_registry.clone();
         let error_request_id = request_id.clone();
         let thread_start_task = async move {
             if let Err(error) = Self::thread_start_task(
@@ -1534,6 +1630,7 @@ impl ThreadRequestProcessor {
                 experimental_raw_events,
                 request_trace,
                 initial_config_warnings,
+                session_open_registry,
             )
             .await
             {
@@ -1625,6 +1722,7 @@ impl ThreadRequestProcessor {
         experimental_raw_events: bool,
         request_trace: Option<W3cTraceContext>,
         initial_config_warnings: Arc<Vec<ConfigWarningNotification>>,
+        session_open_registry: SessionOpenRegistry,
     ) -> Result<(), JSONRPCErrorError> {
         let thread_start_started_at = std::time::Instant::now();
         let requested_cwd = typesafe_overrides.cwd.clone();
@@ -1761,6 +1859,7 @@ impl ThreadRequestProcessor {
             thread_extension_init.insert(selected_capability_roots);
         }
         let mut start_options = StartThreadOptions::new(config);
+        let ephemeral = start_options.config.ephemeral;
         let reserved_thread_id = if start_options.config.ephemeral {
             None
         } else {
@@ -1840,6 +1939,17 @@ impl ThreadRequestProcessor {
             Some("ready"),
         );
 
+        let mut session_claim = if ephemeral {
+            None
+        } else {
+            Some(Self::claim_session_open_for(
+                &session_open_registry,
+                thread_id,
+                request_id.connection_id,
+                app_server_client_name.as_deref(),
+                app_server_client_version.as_deref(),
+            )?)
+        };
         Self::set_app_server_client_info(
             thread.as_ref(),
             app_server_client_name,
@@ -1924,6 +2034,9 @@ impl ThreadRequestProcessor {
             multi_agent_mode: MultiAgentMode::ExplicitRequestOnly,
         };
         let notif = thread_started_notification(thread);
+        if let Some(claim) = session_claim.take() {
+            claim.commit();
+        }
         listener_task_context
             .outgoing
             .send_response_with_thread_originator(request_id, response, thread_originator)
@@ -1932,6 +2045,14 @@ impl ThreadRequestProcessor {
                 otel.name = "app_server.thread_start.send_response",
             ))
             .await;
+        Self::notify_session_opener_changed_for(
+            &session_open_registry,
+            &listener_task_context.thread_state_manager,
+            &listener_task_context.outgoing,
+            thread_id,
+            None,
+        )
+        .await;
 
         listener_task_context
             .outgoing
@@ -4154,11 +4275,29 @@ impl ThreadRequestProcessor {
             .await;
     }
 
+    pub(crate) async fn connection_openers_closed(&self, connection_id: ConnectionId) {
+        for thread_id in self.session_open_registry.release_connection(connection_id) {
+            Self::notify_session_opener_changed_for(
+                &self.session_open_registry,
+                &self.thread_state_manager,
+                &self.outgoing,
+                thread_id,
+                Some(connection_id),
+            )
+            .await;
+        }
+    }
+
     pub(crate) async fn connection_closed(&self, connection_id: ConnectionId) {
+        let released_results = self.session_open_registry.release_connection(connection_id);
         let thread_ids = self
             .thread_state_manager
             .remove_connection(connection_id)
             .await;
+
+        for thread_id in released_results {
+            self.notify_session_opener_changed(thread_id).await;
+        }
 
         for thread_id in thread_ids {
             let _goal_resume_guard = self.thread_state_manager.lock_goal_resume(thread_id).await;
@@ -4347,6 +4486,17 @@ impl ThreadRequestProcessor {
             retry.upgrade(permit).await?;
             return Ok(ControlFlow::Continue(()));
         }
+        let mut session_claim = match (&thread_history, target) {
+            (InitialHistory::Resumed(resumed), ThreadResumeTarget::Client(request_id)) => {
+                Some(self.claim_session_open(
+                    resumed.conversation_id,
+                    request_id.connection_id,
+                    app_server_client_name.as_deref(),
+                    app_server_client_version.as_deref(),
+                )?)
+            }
+            _ => None,
+        };
         // Path-based resume can use an empty request thread ID. Coordinate once its real
         // identity is known; unrelated loaded threads never wait for this cold startup.
         let _goal_resume_guard = if let InitialHistory::Resumed(resumed) = &thread_history {
@@ -4860,9 +5010,13 @@ impl ThreadRequestProcessor {
                 };
 
                 let connection_id = request_id.connection_id;
+                if let Some(claim) = session_claim.take() {
+                    claim.commit();
+                }
                 self.outgoing
                     .send_response_with_thread_originator(request_id, response, thread_originator)
                     .await;
+                self.notify_session_opener_changed(thread_id).await;
                 // `excludeTurns` is explicitly the cheap resume path, so avoid
                 // rebuilding history only to attribute a replayed usage update.
                 if let Some(token_usage_turn_id) = token_usage_turn_id {
@@ -5013,6 +5167,12 @@ impl ThreadRequestProcessor {
                 )));
             }
             permit.check_id(existing_thread_id)?;
+            let session_claim = self.claim_session_open(
+                existing_thread_id,
+                request_id.connection_id,
+                app_server_client_name.as_deref(),
+                app_server_client_version.as_deref(),
+            )?;
             let (config_snapshot, selected_service_tier) =
                 existing_thread.resume_config_snapshot().await;
             if permit.is_shared()
@@ -5255,6 +5415,8 @@ impl ThreadRequestProcessor {
             if listener_command_tx.send(command).is_err() {
                 return Err(thread_closing_for_resume(existing_thread_id));
             }
+            session_claim.commit();
+            self.notify_session_opener_changed(existing_thread_id).await;
             return Ok(RunningThreadResumeResult::Handled(completion_rx));
         }
         Ok(RunningThreadResumeResult::NotRunning(None))
@@ -6081,6 +6243,12 @@ impl ThreadRequestProcessor {
                 .map_err(|err| invalid_request(err.to_string()))?;
         }
 
+        let mut session_claim = Some(self.claim_session_open(
+            thread_id,
+            request_id.connection_id,
+            app_server_client_name.as_deref(),
+            app_server_client_version.as_deref(),
+        )?);
         Self::set_app_server_client_info(
             forked_thread.as_ref(),
             app_server_client_name,
@@ -6247,9 +6415,13 @@ impl ThreadRequestProcessor {
 
         let notif = thread_started_notification(thread);
         let connection_id = request_id.connection_id;
+        if let Some(claim) = session_claim.take() {
+            claim.commit();
+        }
         self.outgoing
             .send_response_with_thread_originator(request_id, response, thread_originator)
             .await;
+        self.notify_session_opener_changed(thread_id).await;
         // `excludeTurns` is the cheap fork path, so skip restored usage replay
         // instead of rebuilding history only to attribute a historical update.
         if let Some(token_usage_turn_id) = token_usage_turn_id {

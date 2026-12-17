@@ -25,6 +25,8 @@ use codex_app_server_protocol::ThreadHistoryMode;
 use codex_app_server_protocol::ThreadItemPayload;
 use codex_app_server_protocol::ThreadLoadedListParams;
 use codex_app_server_protocol::ThreadLoadedListResponse;
+use codex_app_server_protocol::ThreadOpenListParams;
+use codex_app_server_protocol::ThreadOpenListResponse;
 use codex_app_server_protocol::ThreadReadParams;
 use codex_app_server_protocol::ThreadReadResponse;
 use codex_app_server_protocol::ThreadStatus;
@@ -569,6 +571,31 @@ impl App {
             .unused_startup_thread
             .map(|(_, id)| id);
         let refresh_task = tokio::spawn(async move {
+            let openers = if cloud {
+                HashMap::new()
+            } else {
+                match request_handle
+                    .request_typed::<ThreadOpenListResponse>(ClientRequest::ThreadOpenList {
+                        request_id: RequestId::String(Uuid::new_v4().to_string()),
+                        params: ThreadOpenListParams {},
+                    })
+                    .await
+                {
+                    Ok(response) => response
+                        .data
+                        .into_iter()
+                        .filter_map(|entry| {
+                            ThreadId::from_string(&entry.thread_id)
+                                .ok()
+                                .map(|thread_id| (thread_id, entry.opener))
+                        })
+                        .collect(),
+                    Err(error) => {
+                        tracing::warn!(%error, "failed to list conversation openers");
+                        HashMap::new()
+                    }
+                }
+            };
             let result = async {
                 let mut threads = HashMap::new();
                 let mut last_messages = HashMap::new();
@@ -765,6 +792,10 @@ impl App {
             }
             .await;
             app_event_tx.send(AppEvent::AgentsOverviewThreadsLoaded { request_id, result });
+            app_event_tx.send(AppEvent::AgentsOverviewOpenersLoaded {
+                backend_id,
+                openers: Box::new(openers),
+            });
         });
         self.agents_overview.refresh_task = Some(refresh_task);
     }

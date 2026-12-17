@@ -34,5 +34,5 @@ expression: "screen(&view, width, height)"
   tab/⇧tab  Filter
   /         Search
   ⌃g        Group
-
+  ⌥p        Project scope
   esc back

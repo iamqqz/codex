@@ -1,0 +1,57 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "ThreadOpenEntry": {
+      "properties": {
+        "opener": {
+          "$ref": "#/definitions/ThreadOpener"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opener",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "ThreadOpener": {
+      "properties": {
+        "application": {
+          "description": "User-facing application name, such as `Codex CLI` or `Codex Desktop`.",
+          "type": "string"
+        },
+        "isCurrentConnection": {
+          "description": "Whether this entry belongs to the connection that made the request.",
+          "type": "boolean"
+        },
+        "version": {
+          "description": "Client-reported version. It is informational and may be absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "application",
+        "isCurrentConnection"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "data": {
+      "items": {
+        "$ref": "#/definitions/ThreadOpenEntry"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "data"
+  ],
+  "title": "ThreadOpenListResponse",
+  "type": "object"
+}

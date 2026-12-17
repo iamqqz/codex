@@ -11,7 +11,10 @@ use codex_app_server_protocol::ModelProviderError;
 pub(super) struct HistoryReadError(color_eyre::Report);
 
 enum Restriction {
-    ReadOnly(ReadOnlyThread),
+    ReadOnly {
+        reason: ReadOnlyThread,
+        writer_application: Option<String>,
+    },
     Provider(ModelProviderError),
 }
 
@@ -22,9 +25,23 @@ pub(super) struct ThreadOpenState {
 }
 
 impl ThreadOpenState {
+    #[cfg(test)]
     pub(super) fn read_only(reason: ReadOnlyThread) -> Self {
         Self {
-            restriction: Some(Restriction::ReadOnly(reason)),
+            restriction: Some(Restriction::ReadOnly {
+                reason,
+                writer_application: None,
+            }),
+            history_notice: None,
+        }
+    }
+
+    fn read_only_with_writer(reason: ReadOnlyThread, writer_application: Option<String>) -> Self {
+        Self {
+            restriction: Some(Restriction::ReadOnly {
+                reason,
+                writer_application,
+            }),
             history_notice: None,
         }
     }
@@ -40,7 +57,9 @@ impl ThreadOpenState {
                 history_notice: None,
             })
         } else {
-            archived_thread::read_only_reason(error, thread_id).map(Self::read_only)
+            archived_thread::read_only_reason(error, thread_id).map(|read_only| {
+                Self::read_only_with_writer(read_only.reason, read_only.writer_application)
+            })
         }
     }
 
@@ -65,14 +84,32 @@ impl ThreadOpenState {
             Some(Restriction::Provider(error)) => {
                 widget.show_provider_error(error.clone(), /*rejected_message_id*/ None)
             }
-            Some(Restriction::ReadOnly(reason)) => widget.show_read_only_thread(*reason),
+            Some(Restriction::ReadOnly {
+                reason,
+                writer_application,
+            }) => {
+                if *reason == ReadOnlyThread::ExternalWriter {
+                    widget.show_external_writer_thread_with_application(writer_application.clone());
+                } else {
+                    widget.show_read_only_thread(*reason);
+                }
+            }
             None => {}
         }
     }
 
     pub(super) fn apply(&self, app: &mut App, thread_id: ThreadId) {
-        if let Some(Restriction::ReadOnly(reason)) = self.restriction {
-            archived_thread::show_read_only_thread(app, thread_id, reason);
+        if let Some(Restriction::ReadOnly {
+            reason,
+            writer_application,
+        }) = self.restriction.as_ref()
+        {
+            archived_thread::show_read_only_thread_with_application(
+                app,
+                thread_id,
+                *reason,
+                writer_application.clone(),
+            );
         } else {
             self.prepare_widget(&mut app.chat_widget);
         }

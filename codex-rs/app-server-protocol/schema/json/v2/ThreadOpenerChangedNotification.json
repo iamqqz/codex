@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "ThreadOpener": {
+      "properties": {
+        "application": {
+          "description": "User-facing application name, such as `Codex CLI` or `Codex Desktop`.",
+          "type": "string"
+        },
+        "isCurrentConnection": {
+          "description": "Whether this entry belongs to the connection that made the request.",
+          "type": "boolean"
+        },
+        "version": {
+          "description": "Client-reported version. It is informational and may be absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "application",
+        "isCurrentConnection"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "opener": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ThreadOpener"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The current opener, or null after the conversation was released."
+    },
+    "threadId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "threadId"
+  ],
+  "title": "ThreadOpenerChangedNotification",
+  "type": "object"
+}

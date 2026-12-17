@@ -821,18 +821,20 @@ impl App {
             });
         }
 
+        let worktrees_enabled = !crate::uses_remote_workspace_or_environment(
+            &self.app_server_target,
+            self.environment_manager.as_ref(),
+        );
         let mut view = AgentsOverviewView::new(
             rows,
             selected_thread_id,
-            !crate::uses_remote_workspace_or_environment(
-                &self.app_server_target,
-                self.environment_manager.as_ref(),
-            ),
+            worktrees_enabled,
             self.local_settings.tui.status_line_use_colors,
             self.app_event_tx.clone(),
             self.keymap.clone(),
             Arc::clone(&self.agents_overview.view_state),
         );
+        view.set_current_project(&self.config.cwd);
         if self.config.features.enabled(Feature::TuiDots) {
             let dots = self.threads.dots.rows();
             if self.chat_widget.has_chatgpt_account() {

@@ -4,7 +4,6 @@ use super::*;
 use crate::app_server_session::ResumeModelSettings;
 use crate::backend_id::BackendId;
 use crate::backend_id::ThreadKey;
-use crate::chatwidget::ReadOnlyThread;
 use codex_app_server_protocol::Thread;
 use codex_app_server_protocol::ThreadStatus;
 use futures::future::BoxFuture;
@@ -28,7 +27,7 @@ pub(crate) enum PreparedAttachment {
     ReplayOnly {
         thread: Box<Thread>,
         cwd: Option<codex_utils_path_uri::PathUri>,
-        read_only: Option<ReadOnlyThread>,
+        read_only: Option<super::archived_thread::ReadOnlyReason>,
     },
 }
 

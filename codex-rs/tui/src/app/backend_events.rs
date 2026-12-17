@@ -15,6 +15,12 @@ use codex_app_server_protocol::ThreadItemPayload;
 impl App {
     pub(super) fn disconnect_backend(&mut self, owner: BackendId) {
         self.backend_registry.disconnect(owner);
+        self.agents_overview
+            .view_state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .openers
+            .retain(|key, _| key.backend_id != owner);
         self.invalidate_side_subscriptions(owner);
         let selected = self.thread_views.current_key();
         for (key, view) in self.thread_views.iter_mut() {
@@ -74,6 +80,25 @@ impl App {
         app_server: &AppServerSession,
         event: AppServerSessionEvent,
     ) {
+        if let AppServerEvent::ServerNotification(notification) = &event.event
+            && let ServerNotification::ThreadOpenerChanged(changed) = notification.as_ref()
+            && let Ok(thread_id) = codex_protocol::ThreadId::from_string(&changed.thread_id)
+        {
+            let key = event.backend_id.thread(thread_id);
+            let mut state = self
+                .agents_overview
+                .view_state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(opener) = changed.opener.clone() {
+                state.openers.insert(key, opener);
+            } else {
+                state.openers.remove(&key);
+            }
+            drop(state);
+            self.repaint_agents_overview();
+            return;
+        }
         if event.backend_id == app_server.backend_id()
             && let AppServerEvent::ServerNotification(notification) = &event.event
         {

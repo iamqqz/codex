@@ -883,6 +883,30 @@
             },
             "method": {
               "enum": [
+                "thread/open/list"
+              ],
+              "title": "Thread/open/listRequestMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/v2/ThreadOpenListParams"
+            }
+          },
+          "required": [
+            "id",
+            "method",
+            "params"
+          ],
+          "title": "Thread/open/listRequest",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "$ref": "#/definitions/v2/RequestId"
+            },
+            "method": {
+              "enum": [
                 "thread/read"
               ],
               "title": "Thread/readRequestMethod",
@@ -5007,6 +5031,26 @@
             "params"
           ],
           "title": "Thread/closedNotification",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "enum": [
+                "thread/opener/changed"
+              ],
+              "title": "Thread/opener/changedNotificationMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/v2/ThreadOpenerChangedNotification"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "title": "Thread/opener/changedNotification",
           "type": "object"
         },
         {
@@ -26179,6 +26223,90 @@
           "threadId"
         ],
         "title": "ThreadNameUpdatedNotification",
+        "type": "object"
+      },
+      "ThreadOpenEntry": {
+        "properties": {
+          "opener": {
+            "$ref": "#/definitions/v2/ThreadOpener"
+          },
+          "threadId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "opener",
+          "threadId"
+        ],
+        "type": "object"
+      },
+      "ThreadOpenListParams": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "ThreadOpenListParams",
+        "type": "object"
+      },
+      "ThreadOpenListResponse": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/definitions/v2/ThreadOpenEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ThreadOpenListResponse",
+        "type": "object"
+      },
+      "ThreadOpener": {
+        "properties": {
+          "application": {
+            "description": "User-facing application name, such as `Codex CLI` or `Codex Desktop`.",
+            "type": "string"
+          },
+          "isCurrentConnection": {
+            "description": "Whether this entry belongs to the connection that made the request.",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "Client-reported version. It is informational and may be absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "application",
+          "isCurrentConnection"
+        ],
+        "type": "object"
+      },
+      "ThreadOpenerChangedNotification": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "opener": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/v2/ThreadOpener"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The current opener, or null after the conversation was released."
+          },
+          "threadId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "threadId"
+        ],
+        "title": "ThreadOpenerChangedNotification",
         "type": "object"
       },
       "ThreadPredictionResult": {

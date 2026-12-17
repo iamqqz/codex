@@ -7,17 +7,38 @@ use crate::chatwidget::ReadOnlyThread;
 pub(super) fn read_only_reason(
     error: &color_eyre::Report,
     thread_id: ThreadId,
-) -> Option<ReadOnlyThread> {
+) -> Option<ReadOnlyReason> {
     if crate::session_start::is_archived_session_error(error, thread_id) {
-        Some(ReadOnlyThread::Archived)
-    } else if crate::app_server_session::is_active_writer_error(error) {
-        Some(ReadOnlyThread::ExternalWriter)
+        Some(ReadOnlyReason {
+            reason: ReadOnlyThread::Archived,
+            writer_application: None,
+        })
+    } else if let Some(writer_application) = crate::app_server_session::active_writer_owner(error) {
+        Some(ReadOnlyReason {
+            reason: ReadOnlyThread::ExternalWriter,
+            writer_application,
+        })
     } else {
         None
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReadOnlyReason {
+    pub(super) reason: ReadOnlyThread,
+    pub(super) writer_application: Option<String>,
+}
+
 pub(super) fn show_read_only_thread(app: &mut App, thread_id: ThreadId, reason: ReadOnlyThread) {
+    show_read_only_thread_with_application(app, thread_id, reason, None);
+}
+
+pub(super) fn show_read_only_thread_with_application(
+    app: &mut App,
+    thread_id: ThreadId,
+    reason: ReadOnlyThread,
+    writer_application: Option<String>,
+) {
     let channel = app.ensure_thread_channel(thread_id);
     match reason {
         ReadOnlyThread::Archived | ReadOnlyThread::Unarchived => {
@@ -26,7 +47,12 @@ pub(super) fn show_read_only_thread(app: &mut App, thread_id: ThreadId, reason: 
         }
         ReadOnlyThread::ExternalWriter => channel.mark_external_writer(),
     }
-    app.chat_widget.show_read_only_thread(reason);
+    if reason == ReadOnlyThread::ExternalWriter {
+        app.chat_widget
+            .show_external_writer_thread_with_application(writer_application);
+    } else {
+        app.chat_widget.show_read_only_thread(reason);
+    }
 }
 
 pub(super) fn update_archived_thread(

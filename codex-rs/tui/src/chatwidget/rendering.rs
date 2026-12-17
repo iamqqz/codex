@@ -116,17 +116,25 @@ impl BlockedThreadNotice<'_> {
                 ));
                 lines
             }
-            BlockedThreadView::ReadOnly(reason) => Self::read_only_card_lines(reason, width),
+            BlockedThreadView::ReadOnly(reason) => self.read_only_card_lines(reason, width),
         }
     }
 
-    fn read_only_card_lines(reason: ReadOnlyThread, width: u16) -> Vec<Line<'static>> {
+    fn read_only_card_lines(&self, reason: ReadOnlyThread, width: u16) -> Vec<Line<'static>> {
         let (prefix, title, indent) = match reason {
             ReadOnlyThread::ExternalWriter => {
-                ("🔒  ", "This conversation is open in another app", "    ")
+                let title = self
+                    .widget
+                    .external_writer_application
+                    .as_ref()
+                    .map_or_else(
+                        || "This conversation is open in another app".to_string(),
+                        |application| format!("This conversation is open in {application}"),
+                    );
+                ("🔒  ", title, "    ")
             }
-            ReadOnlyThread::Unarchived => ("", "This thread was unarchived", ""),
-            ReadOnlyThread::Archived => ("", "This thread was archived", ""),
+            ReadOnlyThread::Unarchived => ("", "This thread was unarchived".to_string(), ""),
+            ReadOnlyThread::Archived => ("", "This thread was archived".to_string(), ""),
         };
         let title: Line<'static> = vec![prefix.into(), title.bold()].into();
         let (key, action) = reason.action();

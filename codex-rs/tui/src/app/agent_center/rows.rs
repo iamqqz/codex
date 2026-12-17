@@ -433,12 +433,14 @@ impl AgentsOverviewView {
                         .iter()
                         .filter(|&&candidate| {
                             candidate < self.rows.len()
+                                && self.matches_project_scope(candidate, &state)
                                 && self.same_group(state.grouping, candidate, index)
                         })
                         .count();
                 let total = pending
                     + (0..self.rows.len())
                         .filter(|&i| state.includes_row(&self.rows[i]))
+                        .filter(|&i| self.matches_project_scope(i, &state))
                         .filter(|&candidate| self.same_group(state.grouping, candidate, index))
                         .count();
                 let count = if count == total {
@@ -532,6 +534,28 @@ impl AgentsOverviewView {
                 );
                 title.width -= 8;
                 line(Line::from("  voice").style(style), badge, buf);
+            }
+            if let Some(opener) = task
+                .backend_id
+                .and_then(|backend_id| state.openers.get(&backend_id.thread(task.thread_id)))
+            {
+                let badge_text = if opener.is_current_connection {
+                    "  open here".to_string()
+                } else {
+                    format!("  open in {}", opener.application)
+                };
+                let badge_width = badge_text.width() as u16;
+                if title.width >= badge_width.saturating_add(/*minimum title*/ 12) {
+                    let badge = Rect::new(
+                        title.right() - badge_width,
+                        title.y,
+                        badge_width,
+                        /*height*/ 1,
+                    );
+                    title.width -= badge_width;
+                    let badge_style = if selected { style } else { style.dim() };
+                    line(Line::from(badge_text).style(badge_style), badge, buf);
+                }
             }
             let title_style = if selected {
                 style

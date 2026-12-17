@@ -594,8 +594,35 @@ pub(crate) fn model_provider_error(
 }
 
 pub(crate) fn is_active_writer_error(err: &color_eyre::eyre::Report) -> bool {
-    err.chain()
-        .any(|cause| cause.to_string().contains("already has an active writer"))
+    active_writer_owner(err).is_some()
+}
+
+/// Returns `Some(application)` for a holder-aware server, or `Some(None)` for
+/// the legacy writer-lock error whose holder is anonymous.
+pub(crate) fn active_writer_owner(err: &color_eyre::eyre::Report) -> Option<Option<String>> {
+    err.chain().find_map(|cause| {
+        if let Some(codex_app_server_client::TypedRequestError::Server { source, .. }) =
+            cause.downcast_ref::<codex_app_server_client::TypedRequestError>()
+        {
+            if source.code == -32011 {
+                return Some(
+                    source
+                        .data
+                        .as_ref()
+                        .and_then(|data| data.get("application"))
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                );
+            }
+            if source.message.contains("already has an active writer") {
+                return Some(None);
+            }
+        }
+        cause
+            .to_string()
+            .contains("already has an active writer")
+            .then_some(None)
+    })
 }
 
 /// Recognizes a draining server's refusal, using the legacy message only when data is absent.

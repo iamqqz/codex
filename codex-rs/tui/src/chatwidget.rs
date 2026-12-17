@@ -752,6 +752,7 @@ pub(crate) struct ChatWidget {
     pub(crate) dot_reply: Option<crate::dot::transport::ReplyTo>,
     blocks_direct_input: bool,
     read_only_thread: Option<ReadOnlyThread>,
+    external_writer_application: Option<String>,
     pub(crate) read_only_history: bool,
     thread_settings_confirmed: bool,
     pub(crate) confirmed_permissions: Option<Arc<crate::session_state::ConfirmedPermissions>>,

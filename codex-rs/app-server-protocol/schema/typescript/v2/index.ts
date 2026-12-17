@@ -596,6 +596,11 @@ export type { ThreadMetadataGitInfoUpdateParams } from "./ThreadMetadataGitInfoU
 export type { ThreadMetadataUpdateParams } from "./ThreadMetadataUpdateParams";
 export type { ThreadMetadataUpdateResponse } from "./ThreadMetadataUpdateResponse";
 export type { ThreadNameUpdatedNotification } from "./ThreadNameUpdatedNotification";
+export type { ThreadOpenEntry } from "./ThreadOpenEntry";
+export type { ThreadOpenListParams } from "./ThreadOpenListParams";
+export type { ThreadOpenListResponse } from "./ThreadOpenListResponse";
+export type { ThreadOpener } from "./ThreadOpener";
+export type { ThreadOpenerChangedNotification } from "./ThreadOpenerChangedNotification";
 export type { ThreadPredictionResult } from "./ThreadPredictionResult";
 export type { ThreadPredictionUpdatedNotification } from "./ThreadPredictionUpdatedNotification";
 export type { ThreadProjectUpdatedNotification } from "./ThreadProjectUpdatedNotification";

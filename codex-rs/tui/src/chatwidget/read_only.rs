@@ -57,10 +57,23 @@ impl ChatWidget {
 
     #[cfg(test)]
     pub(crate) fn show_external_writer_thread(&mut self) {
-        self.show_read_only_thread(ReadOnlyThread::ExternalWriter);
+        self.show_external_writer_thread_with_application(None);
     }
 
     pub(crate) fn show_read_only_thread(&mut self, reason: ReadOnlyThread) {
+        self.external_writer_application = None;
+        self.show_read_only_thread_inner(reason);
+    }
+
+    pub(crate) fn show_external_writer_thread_with_application(
+        &mut self,
+        application: Option<String>,
+    ) {
+        self.external_writer_application = application;
+        self.show_read_only_thread_inner(ReadOnlyThread::ExternalWriter);
+    }
+
+    fn show_read_only_thread_inner(&mut self, reason: ReadOnlyThread) {
         self.cancel_image_submission();
         self.blocks_direct_input = true;
         self.read_only_thread = Some(reason);

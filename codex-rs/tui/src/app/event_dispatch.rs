@@ -192,6 +192,7 @@ impl App {
                     | AppEvent::ShowMoreAgentsOverview
                     | AppEvent::AgentsOverviewGroupsUpdated
                     | AppEvent::AgentsOverviewThreadsLoaded { .. }
+                    | AppEvent::AgentsOverviewOpenersLoaded { .. }
                     | AppEvent::AgentsOverviewUsageLoaded { .. }
                     | AppEvent::AppendMessageHistoryEntry { .. }
                     | AppEvent::BeginInitialHistoryReplayBuffer
@@ -3628,6 +3629,26 @@ impl App {
             AppEvent::AgentsOverviewGroupsUpdated => self.repaint_agents_overview(),
             AppEvent::AgentsOverviewThreadsLoaded { request_id, result } => {
                 self.apply_agents_overview_thread_refresh(app_server, request_id, result);
+            }
+            AppEvent::AgentsOverviewOpenersLoaded {
+                backend_id,
+                openers,
+            } => {
+                if self.backend_registry.request_handle(backend_id).is_some() {
+                    let mut state = self
+                        .agents_overview
+                        .view_state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    state.openers.retain(|key, _| key.backend_id != backend_id);
+                    for (thread_id, opener) in *openers {
+                        state
+                            .openers
+                            .insert(backend_id.thread(thread_id), opener);
+                    }
+                    drop(state);
+                    self.repaint_agents_overview();
+                }
             }
             AppEvent::OpenThreadLink { thread_id } => {
                 return Box::pin(thread_links::open_thread_link(self, tui, app_server, thread_id)).await;

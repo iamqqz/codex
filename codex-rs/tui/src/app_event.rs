@@ -402,6 +402,10 @@ pub(crate) enum AppEvent {
         request_id: Uuid,
         result: Result<AgentsOverviewThreadRefresh, String>,
     },
+    AgentsOverviewOpenersLoaded {
+        backend_id: crate::backend_id::BackendId,
+        openers: Box<std::collections::HashMap<ThreadId, codex_app_server_protocol::ThreadOpener>>,
+    },
     /// Open a linked conversation in its owning session tree.
     OpenThreadLink {
         thread_id: ThreadId,

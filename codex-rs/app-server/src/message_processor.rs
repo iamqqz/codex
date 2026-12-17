@@ -960,6 +960,9 @@ impl MessageProcessor {
         connection_id: ConnectionId,
         session_state: &ConnectionSessionState,
     ) {
+        self.thread_processor
+            .connection_openers_closed(connection_id)
+            .await;
         session_state.disconnect.cancel();
         self.outgoing.stop_connection_replays(connection_id).await;
         session_state.rpc_gate.close().await;
@@ -1745,6 +1748,11 @@ impl MessageProcessor {
             }
             ClientRequest::ThreadLoadedList { params, .. } => {
                 self.thread_processor.thread_loaded_list(params).await
+            }
+            ClientRequest::ThreadOpenList { params, .. } => {
+                self.thread_processor
+                    .thread_open_list(&request_id, params)
+                    .await
             }
             ClientRequest::ThreadRead { params, .. } => {
                 self.thread_processor.thread_read(&request_id, params).await

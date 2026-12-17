@@ -6409,6 +6409,44 @@ class ThreadNameUpdatedNotification(BaseModel):
     thread_name: Annotated[str | None, Field(alias="threadName")] = None
 
 
+class ThreadOpenListParams(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+
+
+class ThreadOpener(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    application: Annotated[
+        str,
+        Field(description="User-facing application name, such as `Codex CLI` or `Codex Desktop`."),
+    ]
+    is_current_connection: Annotated[
+        bool,
+        Field(
+            alias="isCurrentConnection",
+            description="Whether this entry belongs to the connection that made the request.",
+        ),
+    ]
+    version: Annotated[
+        str | None,
+        Field(description="Client-reported version. It is informational and may be absent."),
+    ] = None
+
+
+class ThreadOpenerChangedNotification(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    opener: Annotated[
+        ThreadOpener | None,
+        Field(description="The current opener, or null after the conversation was released."),
+    ] = None
+    thread_id: Annotated[str, Field(alias="threadId")]
+
+
 class CompletedThreadPredictionResult(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -8336,6 +8374,15 @@ class ThreadLoadedListRequest(BaseModel):
     id: RequestId
     method: Annotated[Literal["thread/loaded/list"], Field(title="Thread/loaded/listRequestMethod")]
     params: ThreadLoadedListParams
+
+
+class ThreadOpenListRequest(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    id: RequestId
+    method: Annotated[Literal["thread/open/list"], Field(title="Thread/open/listRequestMethod")]
+    params: ThreadOpenListParams
 
 
 class ThreadReadRequest(BaseModel):
@@ -10713,6 +10760,23 @@ class ThreadClosedServerNotification(BaseModel):
     params: ThreadClosedNotification
 
 
+class ThreadOpenerChangedServerNotification(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    emitted_at_ms: Annotated[
+        int | None,
+        Field(
+            alias="emittedAtMs",
+            description="Unix timestamp (in milliseconds) when app-server emitted this notification.",
+        ),
+    ] = None
+    method: Annotated[
+        Literal["thread/opener/changed"], Field(title="Thread/opener/changedNotificationMethod")
+    ]
+    params: ThreadOpenerChangedNotification
+
+
 class ThreadRevertedServerNotification(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -11918,6 +11982,21 @@ class ThreadListParams(BaseModel):
             description="If true, the local store returns indexed metadata without scanning JSONL rollouts for repairs. Requests with `includedThreadIds` always use indexed metadata.",
         ),
     ] = None
+
+
+class ThreadOpenEntry(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    opener: ThreadOpener
+    thread_id: Annotated[str, Field(alias="threadId")]
+
+
+class ThreadOpenListResponse(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    data: list[ThreadOpenEntry]
 
 
 class ThreadReadState(BaseModel):
@@ -14956,6 +15035,7 @@ class ClientRequest(
         | ThreadSectionUpdateRequest
         | ThreadSectionDeleteRequest
         | ThreadLoadedListRequest
+        | ThreadOpenListRequest
         | ThreadReadRequest
         | ThreadTurnsListRequest
         | ThreadItemsListRequest
@@ -15069,6 +15149,7 @@ class ClientRequest(
         | ThreadSectionUpdateRequest
         | ThreadSectionDeleteRequest
         | ThreadLoadedListRequest
+        | ThreadOpenListRequest
         | ThreadReadRequest
         | ThreadTurnsListRequest
         | ThreadItemsListRequest
@@ -15442,6 +15523,7 @@ class ServerNotification(
         | ThreadDeletedServerNotification
         | ThreadUnarchivedServerNotification
         | ThreadClosedServerNotification
+        | ThreadOpenerChangedServerNotification
         | ThreadRevertedServerNotification
         | SkillsChangedServerNotification
         | ThreadNameUpdatedServerNotification
@@ -15533,6 +15615,7 @@ class ServerNotification(
         | ThreadDeletedServerNotification
         | ThreadUnarchivedServerNotification
         | ThreadClosedServerNotification
+        | ThreadOpenerChangedServerNotification
         | ThreadRevertedServerNotification
         | SkillsChangedServerNotification
         | ThreadNameUpdatedServerNotification
