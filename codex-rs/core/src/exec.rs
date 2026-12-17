@@ -431,6 +431,7 @@ pub(crate) async fn capture_sandbox_request(
     let SandboxExecRequest {
         command,
         native_program,
+        attached_fds,
         cwd,
         env,
         network,
@@ -475,6 +476,7 @@ pub(crate) async fn capture_sandbox_request(
     let raw_output_result = get_raw_output_result(
         params,
         native_program,
+        attached_fds,
         network_sandbox_policy,
         stdout_stream,
         after_spawn,
@@ -493,6 +495,7 @@ pub(crate) async fn capture_sandbox_request(
 async fn get_raw_output_result(
     params: ExecParams,
     native_program: Option<OsString>,
+    attached_fds: Vec<i32>,
     network_sandbox_policy: NetworkSandboxPolicy,
     stdout_stream: Option<StdoutStream>,
     after_spawn: Option<Box<dyn FnOnce() + Send>>,
@@ -520,6 +523,7 @@ async fn get_raw_output_result(
     exec(
         params,
         native_program,
+        attached_fds,
         network_sandbox_policy,
         stdout_stream,
         after_spawn,
@@ -900,6 +904,7 @@ fn aggregate_output(
 async fn exec(
     params: ExecParams,
     native_program: Option<OsString>,
+    attached_fds: Vec<i32>,
     network_sandbox_policy: NetworkSandboxPolicy,
     stdout_stream: Option<StdoutStream>,
     after_spawn: Option<Box<dyn FnOnce() + Send>>,
@@ -934,6 +939,7 @@ async fn exec(
         program: native_program.map_or_else(|| PathBuf::from(program), PathBuf::from),
         args: args.into(),
         arg0: arg0_ref,
+        attached_fds,
         cwd,
         network_sandbox_policy,
         network: None,
