@@ -180,7 +180,13 @@ pub(crate) fn get_command(
         _ => Arc::unwrap_or_clone(session_shell),
     };
     #[cfg(windows)]
-    if shell.shell_type == ShellType::Bash && session_shell_type == ShellType::PowerShell {
+    let requests_bash = shell.shell_type == ShellType::Bash
+        || args
+            .shell
+            .as_deref()
+            .is_some_and(|requested| detect_shell_type(requested) == Some(ShellType::Bash));
+    #[cfg(windows)]
+    if requests_bash && session_shell_type == ShellType::PowerShell {
         if looks_like_windows_native_command(&args.cmd) {
             return Err(
                 "`cmd` uses a Windows-native executable or path but `shell` requests Bash. Omit \

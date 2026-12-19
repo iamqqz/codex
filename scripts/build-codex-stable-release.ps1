@@ -349,6 +349,12 @@ Local patches:
   Bash request would otherwise be routed to WSL.
 - Give external Windows console programs native input records during terminal
   handoff, preserving Backspace and Enter in Neovim.
+- Synchronize the Windows input method editor with Vim Normal, Insert, and
+  Replace modes while preserving selection-mode restoration.
+- Show Vim Insert, Normal, Replace, and pending second-Esc state directly in
+  the composer frame.
+- Show local conversation openers in the Agents overview and filter that
+  overview to the current project or all projects.
 - Preserve the existing stable $UpstreamVersion Vim/IME, UTF-16, and migration fixes.
 - Keep update checks non-blocking by selecting `Skip` by default.
 "@
