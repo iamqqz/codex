@@ -81,6 +81,18 @@ function Set-PathFirst {
         [string]$PathValue,
         [string]$Entry
     )
+    $withoutEntry = Remove-PathEntry -PathValue $PathValue -Entry $Entry
+    if ([string]::IsNullOrWhiteSpace($withoutEntry)) {
+        return $Entry
+    }
+    return "$Entry;$withoutEntry"
+}
+
+function Remove-PathEntry {
+    param(
+        [string]$PathValue,
+        [string]$Entry
+    )
     $normalizedEntry = Get-NormalizedPath -Path $Entry
     $remaining = [System.Collections.Generic.List[string]]::new()
     if (-not [string]::IsNullOrWhiteSpace($PathValue)) {
@@ -93,7 +105,7 @@ function Set-PathFirst {
             }
         }
     }
-    return (@($Entry) + $remaining.ToArray()) -join ";"
+    return $remaining.ToArray() -join ";"
 }
 
 function Write-Utf8NoBom {
@@ -133,14 +145,20 @@ $InstallRoot = [System.IO.Path]::GetFullPath($InstallRoot)
 $releases = Join-Path $InstallRoot "releases"
 $current = Join-Path $InstallRoot "current"
 $release = Join-Path $releases $releaseName
+$commandDir = Join-Path $InstallRoot "bin"
+$command = Join-Path $commandDir "$Name.exe"
 $launcher = Join-Path $current "bin\$Name.exe"
-$pathEntry = Join-Path $current "bin"
+$legacyPathEntry = Join-Path $current "bin"
+$pathEntry = $commandDir
 $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $extractRoot = Join-Path $InstallRoot (".extract-$Name-$releaseName-$PID-" + [guid]::NewGuid().ToString("N"))
 $dryRunRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("codex-preview-$Name-$PID-" + [guid]::NewGuid().ToString("N"))
 $backupCurrent = Join-Path $InstallRoot "current.before-$Name-$releaseName-$timestamp"
+$backupCommand = Join-Path $InstallRoot "$Name.before-$releaseName-$timestamp.exe"
 $previousCurrent = $null
+$previousCommand = $null
 $currentCommitted = $false
+$commandChanged = $false
 $pathChanged = $false
 $oldUserPath = $null
 $completed = $false
@@ -216,7 +234,7 @@ try {
         Write-Step "Would publish preview $Name"
         Write-Step "Install root: $InstallRoot"
         Write-Step "Release: $release"
-        Write-Step "Command: $launcher"
+        Write-Step "Command: $command"
         Write-Step "PATH entry: $pathEntry"
         Write-Step "Dry run complete"
         return
@@ -248,6 +266,34 @@ try {
     Assert-Sha256 -Path $releaseExecServer -Expected $expectedExecServerHash -Description "Preview codex-exec-server.exe"
     Assert-Sha256 -Path $releaseLauncher -Expected $expectedCodexHash -Description "Preview $Name.exe"
     Assert-Version -Executable $releaseLauncher -ExpectedVersion $expectedCodexVersion
+
+    New-Item -ItemType Directory -Force -Path $commandDir | Out-Null
+    $commandMatches = $false
+    if (Test-Path -LiteralPath $command) {
+        $commandItem = Get-Item -LiteralPath $command -Force
+        if ($commandItem.PSIsContainer) {
+            throw "Preview command path is not a file: $command"
+        }
+        try {
+            $commandMatches = (Get-Sha256 -Path $command) -eq $expectedCodexHash
+        } catch {
+            $commandMatches = $false
+        }
+    }
+    if (-not $commandMatches) {
+        if (Test-Path -LiteralPath $backupCommand) {
+            throw "Preview command backup path already exists: $backupCommand"
+        }
+        if (Test-Path -LiteralPath $command) {
+            Move-Item -LiteralPath $command -Destination $backupCommand
+            $previousCommand = $backupCommand
+            $commandChanged = $true
+        }
+        New-Item -ItemType HardLink -Path $command -Target $releaseCodex | Out-Null
+        $commandChanged = $true
+    }
+    Assert-Sha256 -Path $command -Expected $expectedCodexHash -Description "Preview command $Name.exe"
+    Assert-Version -Executable $command -ExpectedVersion $expectedCodexVersion
 
     $currentTarget = $null
     $hasCurrent = Test-Path -LiteralPath $current
@@ -290,20 +336,30 @@ try {
 
     if (-not $NoPathUpdate) {
         $oldUserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-        $newUserPath = Set-PathFirst -PathValue $oldUserPath -Entry $pathEntry
+        $newUserPath = Set-PathFirst `
+            -PathValue (Remove-PathEntry -PathValue $oldUserPath -Entry $legacyPathEntry) `
+            -Entry $pathEntry
         if ($newUserPath -cne $oldUserPath) {
             [Environment]::SetEnvironmentVariable("Path", $newUserPath, "User")
             $pathChanged = $true
         }
-        $env:Path = Set-PathFirst -PathValue $env:Path -Entry $pathEntry
+        $env:Path = Set-PathFirst `
+            -PathValue (Remove-PathEntry -PathValue $env:Path -Entry $legacyPathEntry) `
+            -Entry $pathEntry
 
-        $command = Get-Command -Name "$Name.exe" -CommandType Application -ErrorAction Stop |
+        $resolvedCommand = Get-Command -Name "$Name.exe" -CommandType Application -ErrorAction Stop |
             Select-Object -First 1
-        Assert-Version -Executable $command.Source -ExpectedVersion $expectedCodexVersion
-        Write-Step "Command: $($command.Source)"
+        Assert-Version -Executable $resolvedCommand.Source -ExpectedVersion $expectedCodexVersion
+        if (-not [string]::Equals(
+                (Get-NormalizedPath -Path $resolvedCommand.Source),
+                (Get-NormalizedPath -Path $command),
+                [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "Preview command resolves to an unexpected path: $($resolvedCommand.Source)"
+        }
+        Write-Step "Command: $($resolvedCommand.Source)"
     } else {
-        Assert-Version -Executable $releaseLauncher -ExpectedVersion $expectedCodexVersion
-        Write-Step "Command: $releaseLauncher"
+        Assert-Version -Executable $command -ExpectedVersion $expectedCodexVersion
+        Write-Step "Command: $command"
     }
 
     $deployment = [ordered]@{
@@ -312,8 +368,10 @@ try {
         installRoot = $InstallRoot
         release = $release
         current = $current
-        command = $launcher
+        command = $command
+        releaseCommand = $launcher
         pathEntry = $pathEntry
+        legacyPathEntry = $legacyPathEntry
         pathUpdated = [bool](-not $NoPathUpdate)
         packageZip = $packageZip
         packageSha256 = $expectedPackageHash
@@ -322,6 +380,7 @@ try {
         codexSha256 = $expectedCodexHash
         execServerSha256 = $expectedExecServerHash
         previousCurrent = $previousCurrent
+        previousCommand = $previousCommand
         sourceCommit = [string]$provenance.sourceCommit
         baseTag = [string]$provenance.baseTag
     }
@@ -340,6 +399,14 @@ try {
         Write-Step "Previous current: $previousCurrent"
     }
 } catch {
+    if ($commandChanged) {
+        if (Test-Path -LiteralPath $command) {
+            Remove-Item -LiteralPath $command -Force
+        }
+        if ($null -ne $previousCommand -and (Test-Path -LiteralPath $previousCommand)) {
+            Move-Item -LiteralPath $previousCommand -Destination $command
+        }
+    }
     if ($currentCommitted) {
         if (Test-Path -LiteralPath $current) {
             Remove-Item -LiteralPath $current -Force

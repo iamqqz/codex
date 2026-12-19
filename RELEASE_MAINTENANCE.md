@@ -79,8 +79,10 @@ P15 or wkpc as stable releases.
 Every stable update publishes an isolated preview command named `codexp` before any remote
 deployment. The preview lives under the current user's local application data, has its own
 versioned release directory and `current` junction, and does not change the formal `codex`
-installation. The preview publisher adds the stable `current\bin` path to the user `PATH` on the
-first publication.
+installation. The preview publisher maintains a stable `bin\codexp.exe` command outside the
+versioned release directory and adds only that command directory to the user `PATH`. The preview
+package's bundled `codex.exe` therefore cannot shadow the formal `codex` command. Republishing
+removes the older preview `current\bin` entry from the user `PATH`.
 
 The normal update flow already invokes the preview publisher. To republish an existing release
 manifest without rebuilding:
