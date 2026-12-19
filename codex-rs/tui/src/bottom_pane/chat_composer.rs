@@ -6795,11 +6795,12 @@ mod tests {
     }
 
     #[test]
-    fn vim_modes_style_the_prompt_badge() {
+    fn vim_modes_keep_a_plain_bold_prompt_badge() {
         use crate::render::renderable::Renderable;
         use crossterm::event::KeyCode;
         use crossterm::event::KeyEvent;
         use crossterm::event::KeyModifiers;
+        use ratatui::style::Modifier;
 
         let (mut composer, _rx) = new_test_composer();
         let area = Rect::new(0, 0, 80, 10);
@@ -6808,9 +6809,11 @@ mod tests {
             composer.render(area, &mut buf);
             let layout = composer.layout_with_options(area, ComposerRenderOptions::default());
             let prompt_x = layout.textarea.x - 1;
+            let style = buf[(prompt_x, layout.textarea.y)].style();
             (
-                buf[(prompt_x, layout.textarea.y)].style().fg,
-                buf[(prompt_x, layout.textarea.y)].style().bg,
+                style.fg,
+                style.bg,
+                style.add_modifier.contains(Modifier::BOLD),
                 buf[(prompt_x, layout.textarea.y)].symbol().to_string(),
             )
         };
@@ -6818,20 +6821,20 @@ mod tests {
         composer.set_vim_enabled(/*enabled*/ true);
         assert_eq!(
             render_mode(&composer),
-            (Some(Color::Black), Some(Color::Magenta), "›".to_string(),)
+            (None, None, true, "›".to_string(),)
         );
 
         composer.handle_key_event(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
         assert_eq!(
             render_mode(&composer),
-            (Some(Color::Black), Some(Color::Green), "›".to_string(),)
+            (None, None, true, "›".to_string(),)
         );
 
         composer.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         composer.handle_key_event(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::NONE));
         assert_eq!(
             render_mode(&composer),
-            (Some(Color::Black), Some(Color::Cyan), "›".to_string(),)
+            (None, None, true, "›".to_string(),)
         );
     }
 
