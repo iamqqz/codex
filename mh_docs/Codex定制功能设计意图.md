@@ -6,7 +6,7 @@
 | 适用范围 | `custom/stable-*` 分支、定制发布脚本及随仓库维护的运维工具 |
 | 维护目录 | `mh_docs/`。该目录保存项目自行维护的设计与决策文档；上游 `docs/` 属于官方文档，不作为定制意图的权威来源 |
 | 当前状态 | 生效 |
-| 已核对基线 | 官方 `rust-v0.179.0`；`codex-qqz-0.179.0-qqz1-20261219.zip`，源码提交 `331dc7ec19` |
+| 已核对基线 | 官方 `rust-v0.179.0`；`codex-qqz-0.179.0-qqz2-20261219.zip`，源码提交 `5f68b651cd` |
 | 后续基线 | 0.180 及更高版本只有在完成移植、回归验证和包内验收后，才可标为“已核对” |
 | 最后核对日期 | 2026-12-19 |
 
@@ -363,7 +363,7 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | `QINT-UPDATE-001` | 否 | 适配移植 | `codex-rs/tui/src/update_prompt.rs` | 默认跳过更新 1/1 通过 | 只有明确选择更新才执行安装 |
 | `QINT-SESSION-001` | 否 | 适配移植 | `codex-rs/app-server/src/session_open.rs`、`codex-rs/tui/src/app/agent_center/` | 文件锁与占用者 3/3、总览显示 1/1 通过 | 协议稳定与 experimental 导出均已重生成 |
 | `QINT-AGENTS-001` | 否 | 适配移植 | `codex-rs/tui/src/app/agents_overview_view.rs`、`codex-rs/tui/src/app/agent_center/` | 当前项目过滤 1/1 通过 | 保留分组与计数一致性 |
-| `QINT-RELEASE-001` | 否 | 适配移植 | `scripts/build-codex-stable-release.ps1`、`scripts/update-codex-stable.ps1` | 包版本、二进制版本、哈希与源码提交一致；ZIP SHA-256 为 `BAF1C4F8851455F323F07640CCC15325FB796875EAEFDEECADC947CDD60A0514` | 包内本地修改清单已覆盖本表全部随包功能 |
+| `QINT-RELEASE-001` | 否 | 适配移植 | `scripts/build-codex-stable-release.ps1`、`scripts/update-codex-stable.ps1` | 包版本、二进制版本、哈希与源码提交一致；ZIP SHA-256 为 `545DE3817C3F1B1AB8F884B94404DFC9B00EB8D3B18865CF85516E1580D95692` | 包内本地修改清单已覆盖本表全部随包功能 |
 | `QINT-RELEASE-002` | 否 | 适配移植 | `scripts/publish-codex-preview.ps1`、`scripts/update-codex-stable.ps1` | 本地与 wkpc 的 `codexp` 均为 0.179 定制版；两边新终端的裸 `codex` 均保持正式 0.177.4 | ZIP 与 provenance 已上传百度网盘 `/apps/HalvyetHub/codex_qqz` 并回读大小一致 |
 | `QINT-FLEET-001` | 否 | 适配移植 | `mh_tools/codex-fleet/` | 既有工具与脚本完整保留；本轮未改服务配置 | 不属于 Codex ZIP |
 
@@ -380,6 +380,7 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 
 | 日期 | 修订 |
 | --- | --- |
+| 2026-12-19 | 合入 177.4 新特性：Vim 输入提示符固定为无彩色粗体；重建并发布 `qqz.2` 到本地、wkpc 与云盘 |
 | 2026-12-19 | 修正预览命令 PATH 隔离：只暴露专用 `codexp.exe`，避免预览包中的 `codex.exe` 遮蔽正式版；本地与 wkpc 已迁移验证 |
 | 2026-12-19 | 完成 0.179.0 移植、自动化与预览包验收；记录 12 项意图结果并更新已核对基线 |
 | 2026-12-19 | 建立设计意图基线；汇总 0.172 至 0.178 累积定制，明确按意图重做优先于机械保留旧实现 |
