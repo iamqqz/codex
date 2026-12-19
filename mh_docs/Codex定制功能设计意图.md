@@ -6,8 +6,8 @@
 | 适用范围 | `custom/stable-*` 分支、定制发布脚本及随仓库维护的运维工具 |
 | 维护目录 | `mh_docs/`。该目录保存项目自行维护的设计与决策文档；上游 `docs/` 属于官方文档，不作为定制意图的权威来源 |
 | 当前状态 | 生效 |
-| 已核对基线 | 官方 `rust-v0.178.0`；`codex-qqz-0.178.0-qqz2-20261217.zip`，源码提交 `5bdf449ebd` |
-| 后续基线 | 0.179 及更高版本只有在完成移植、回归验证和包内验收后，才可标为“已核对” |
+| 已核对基线 | 官方 `rust-v0.179.0`；`codex-qqz-0.179.0-qqz1-20261219.zip`，源码提交 `331dc7ec19` |
+| 后续基线 | 0.180 及更高版本只有在完成移植、回归验证和包内验收后，才可标为“已核对” |
 | 最后核对日期 | 2026-12-19 |
 
 ## 1. 文档目的
@@ -348,6 +348,23 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 严重冲突下采用“按意图重做”时，移植记录还要写明旧实现为何不适合继续合并，但该理由不改变原有
 功能意图。
 
+### 0.179.0 移植结果
+
+| 意图编号 | 官方是否已满足 | 处理方式 | 新实现位置 | 验证结果 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| `QINT-WIN-001` | 否 | 适配移植 | `codex-rs/protocol/src/exec_output.rs`、`codex-rs/core/src/unified_exec/` | Windows 输出解码 17/17 通过 | 0.179 流式输出与语法重构已合并 |
+| `QINT-WIN-002` | 否 | 适配移植 | `codex-rs/shell-command/src/powershell.rs`、`codex-rs/core/src/tools/runtimes/` | `codex-shell-command` 176/176 通过；权限提升沙箱包装测试通过 | 只修改权限提升沙箱路径 |
+| `QINT-SHELL-001` | 否 | 适配移植 | `codex-rs/core/src/tools/handlers/unified_exec.rs` | 显式 Bash 拒绝 2/2、检测用例 1/1 通过 | 即使 Bash 解析回退到 `cmd.exe`，仍按显式 Bash 请求执行拦截 |
+| `QINT-VIM-001` | 否 | 适配移植 | `codex-rs/tui/src/vim_ime.rs`、`codex-rs/tui/src/bottom_pane/textarea.rs` | 输入法模式与选择模式恢复 5/5 通过 | 保留默认关闭与短超时约束 |
+| `QINT-VIM-002` | 否 | 适配移植 | `codex-rs/tui/src/bottom_pane/chat_composer.rs`、`codex-rs/tui/src/bottom_pane/textarea.rs` | 输入框模式提示与光标形状 3/3 通过 | 保留窄终端布局 |
+| `QINT-EDITOR-001` | 否 | 适配移植 | `codex-rs/tui/src/tui/windows_console.rs` | Windows 外部编辑器交接 3/3 通过 | 覆盖退格、回车和原生输入模式恢复 |
+| `QINT-UPDATE-001` | 否 | 适配移植 | `codex-rs/tui/src/update_prompt.rs` | 默认跳过更新 1/1 通过 | 只有明确选择更新才执行安装 |
+| `QINT-SESSION-001` | 否 | 适配移植 | `codex-rs/app-server/src/session_open.rs`、`codex-rs/tui/src/app/agent_center/` | 文件锁与占用者 3/3、总览显示 1/1 通过 | 协议稳定与 experimental 导出均已重生成 |
+| `QINT-AGENTS-001` | 否 | 适配移植 | `codex-rs/tui/src/app/agents_overview_view.rs`、`codex-rs/tui/src/app/agent_center/` | 当前项目过滤 1/1 通过 | 保留分组与计数一致性 |
+| `QINT-RELEASE-001` | 否 | 适配移植 | `scripts/build-codex-stable-release.ps1`、`scripts/update-codex-stable.ps1` | 包版本、二进制版本、哈希与源码提交一致；ZIP SHA-256 为 `BAF1C4F8851455F323F07640CCC15325FB796875EAEFDEECADC947CDD60A0514` | 包内本地修改清单已覆盖本表全部随包功能 |
+| `QINT-RELEASE-002` | 否 | 适配移植 | `scripts/publish-codex-preview.ps1`、`scripts/update-codex-stable.ps1` | 本地与 wkpc 的 `codexp` 均为 0.179 定制版；wkpc 正式 `codex` 保持 0.177.4 | ZIP 与 provenance 已上传百度网盘 `/apps/HalvyetHub/codex_qqz` 并回读大小一致 |
+| `QINT-FLEET-001` | 否 | 适配移植 | `mh_tools/codex-fleet/` | 既有工具与脚本完整保留；本轮未改服务配置 | 不属于 Codex ZIP |
+
 ## 7. 维护规则
 
 - 新增定制功能时，先在本文档增加带稳定编号的意图条目，再实现代码。
@@ -361,4 +378,5 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 
 | 日期 | 修订 |
 | --- | --- |
+| 2026-12-19 | 完成 0.179.0 移植、自动化与预览包验收；记录 12 项意图结果并更新已核对基线 |
 | 2026-12-19 | 建立设计意图基线；汇总 0.172 至 0.178 累积定制，明确按意图重做优先于机械保留旧实现 |
