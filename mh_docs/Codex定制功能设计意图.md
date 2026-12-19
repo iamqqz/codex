@@ -162,6 +162,8 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 
 - 输入框边框显示文字标签，不能只靠颜色区分。
 - Normal、Insert、Replace 使用稳定且不同的强调色和终端光标形状。
+- 输入框左侧的 `›` 提示符保持无颜色粗体，不随 Vim 模式着色；模式颜色只用于边框标签、
+  底部指示和光标形状。
 - Insert 和 Replace 标签说明按 Esc 返回 Normal。
 - 等待第二次 Esc 时显示 `ESC AGAIN` 及可执行的提示，并使用中性样式。
 - 模式提示不得遮挡输入内容、破坏窄终端布局或改变编辑语义。
@@ -169,7 +171,7 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 **验收条件**
 
 - 覆盖三种 Vim 模式、等待第二次 Esc、关闭 Vim 模式、窄终端和快照渲染。
-- 颜色之外仍能通过文字和光标形状识别模式。
+- 颜色之外仍能通过文字和光标形状识别模式，左侧提示符在三种模式下均不使用强调色。
 
 **当前实现线索**
 
@@ -356,7 +358,7 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | `QINT-WIN-002` | 否 | 适配移植 | `codex-rs/shell-command/src/powershell.rs`、`codex-rs/core/src/tools/runtimes/` | `codex-shell-command` 176/176 通过；权限提升沙箱包装测试通过 | 只修改权限提升沙箱路径 |
 | `QINT-SHELL-001` | 否 | 适配移植 | `codex-rs/core/src/tools/handlers/unified_exec.rs` | 显式 Bash 拒绝 2/2、检测用例 1/1 通过 | 即使 Bash 解析回退到 `cmd.exe`，仍按显式 Bash 请求执行拦截 |
 | `QINT-VIM-001` | 否 | 适配移植 | `codex-rs/tui/src/vim_ime.rs`、`codex-rs/tui/src/bottom_pane/textarea.rs` | 输入法模式与选择模式恢复 5/5 通过 | 保留默认关闭与短超时约束 |
-| `QINT-VIM-002` | 否 | 适配移植 | `codex-rs/tui/src/bottom_pane/chat_composer.rs`、`codex-rs/tui/src/bottom_pane/textarea.rs` | 输入框模式提示与光标形状 3/3 通过 | 保留窄终端布局 |
+| `QINT-VIM-002` | 否 | 适配移植 | `codex-rs/tui/src/bottom_pane/chat_composer.rs`、`codex-rs/tui/src/bottom_pane/textarea.rs` | 输入框模式提示、提示符与光标形状 3/3 通过 | 左侧 `›` 固定为无彩色粗体，保留窄终端布局 |
 | `QINT-EDITOR-001` | 否 | 适配移植 | `codex-rs/tui/src/tui/windows_console.rs` | Windows 外部编辑器交接 3/3 通过 | 覆盖退格、回车和原生输入模式恢复 |
 | `QINT-UPDATE-001` | 否 | 适配移植 | `codex-rs/tui/src/update_prompt.rs` | 默认跳过更新 1/1 通过 | 只有明确选择更新才执行安装 |
 | `QINT-SESSION-001` | 否 | 适配移植 | `codex-rs/app-server/src/session_open.rs`、`codex-rs/tui/src/app/agent_center/` | 文件锁与占用者 3/3、总览显示 1/1 通过 | 协议稳定与 experimental 导出均已重生成 |

@@ -45,8 +45,8 @@ use crossterm::event::KeyModifiers;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
-use ratatui::style::Modifier;
 use ratatui::style::Style;
+use ratatui::style::Stylize;
 use ratatui::text::Span;
 use ratatui::widgets::StatefulWidgetRef;
 use ratatui::widgets::WidgetRef;
@@ -476,14 +476,10 @@ impl TextArea {
 
     /// Return the mode badge rendered at the left edge of the input.
     pub(crate) fn vim_prompt_span(&self) -> Option<Span<'static>> {
-        let color = self.vim_mode_color()?;
-        Some(Span::styled(
-            "›",
-            Style::default()
-                .fg(Color::Black)
-                .bg(color)
-                .add_modifier(Modifier::BOLD),
-        ))
+        if !self.vim_enabled {
+            return None;
+        }
+        Some("›".bold())
     }
 
     /// Return whether Escape should be intercepted before composer-level routing.
