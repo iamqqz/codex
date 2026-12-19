@@ -25,7 +25,6 @@ pub(super) struct ThreadOpenState {
 }
 
 impl ThreadOpenState {
-    #[cfg(test)]
     pub(super) fn read_only(reason: ReadOnlyThread) -> Self {
         Self {
             restriction: Some(Restriction::ReadOnly {

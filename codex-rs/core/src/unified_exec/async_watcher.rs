@@ -176,7 +176,7 @@ pub(crate) fn exit_watcher(
         if let Some(message) = process.failure_message() {
             drop(plugin_metrics_sidecar);
             emit_failed_exec_end_for_unified_exec(
-                process.sandbox_type(),
+                &process,
                 session_ref,
                 turn_ref,
                 model_info,
@@ -204,7 +204,7 @@ pub(crate) fn exit_watcher(
             )
             .await;
             emit_exec_end_for_unified_exec(
-                process.sandbox_type(),
+                &process,
                 session_ref,
                 turn_ref,
                 model_info,
@@ -329,7 +329,7 @@ fn delta_stream_index(stream: &ExecOutputStream) -> usize {
 /// text when the transcript is empty.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn emit_exec_end_for_unified_exec(
-    sandbox_type: Option<codex_protocol::sandbox::SandboxType>,
+    process: &UnifiedExecProcess,
     session_ref: Arc<Session>,
     turn_ref: Arc<TurnContext>,
     model_info: Arc<CatalogModel>,
@@ -359,7 +359,8 @@ pub(crate) async fn emit_exec_end_for_unified_exec(
         &call_id,
         /*turn_diff_tracker*/ None,
     );
-    event_ctx.sandbox_type = sandbox_type;
+    event_ctx.sandbox_type = process.sandbox_type();
+    event_ctx.executor_environment_id = process.executor_environment_id.as_deref();
     let emitter = ToolEmitter::unified_exec(
         &command,
         cwd,
@@ -380,7 +381,7 @@ pub(crate) async fn emit_exec_end_for_unified_exec(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn emit_failed_exec_end_for_unified_exec(
-    sandbox_type: Option<codex_protocol::sandbox::SandboxType>,
+    process: &UnifiedExecProcess,
     session_ref: Arc<Session>,
     turn_ref: Arc<TurnContext>,
     model_info: Arc<CatalogModel>,
@@ -419,7 +420,8 @@ pub(crate) async fn emit_failed_exec_end_for_unified_exec(
         &call_id,
         /*turn_diff_tracker*/ None,
     );
-    event_ctx.sandbox_type = sandbox_type;
+    event_ctx.sandbox_type = process.sandbox_type();
+    event_ctx.executor_environment_id = process.executor_environment_id.as_deref();
     let emitter = ToolEmitter::unified_exec(
         &command,
         cwd,
