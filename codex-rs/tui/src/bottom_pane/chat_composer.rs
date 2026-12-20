@@ -4862,6 +4862,20 @@ impl ChatComposer {
         if let Some((warning_area, line)) = warning_notice {
             line.render(warning_area, buf);
         }
+        if !options.unfocused
+            && self.draft.input_enabled
+            && !footer_rect.is_empty()
+            && let Some(state) = crate::ime_status::snapshot()
+        {
+            let line = crate::ime_status::indicator_line(state);
+            let width = line.width().min(footer_rect.width as usize) as u16;
+            if width > 0 {
+                let x = footer_rect
+                    .x
+                    .saturating_add(footer_rect.width.saturating_sub(width) / 2);
+                buf.set_line(x, footer_rect.y, &line, width);
+            }
+        }
         if let Some(selection) = options.rendered_selection
             && !self.popup_active()
             && options.footer.is_none_or(|footer| !footer.is_interactive)

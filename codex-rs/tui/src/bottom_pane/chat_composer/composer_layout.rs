@@ -340,6 +340,14 @@ impl ChatComposer {
         {
             footer.wanted_hints = 1;
         }
+        // Keep one hint row below the input for the IME status blocks whenever
+        // the composer is focused and a daemon snapshot is available.
+        if !options.unfocused
+            && self.draft.input_enabled
+            && crate::ime_status::snapshot().is_some()
+        {
+            footer.wanted_hints = footer.wanted_hints.max(1);
+        }
         ComposerRows {
             input: input_height,
             above_input,

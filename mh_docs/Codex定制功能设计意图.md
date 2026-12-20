@@ -178,6 +178,45 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 - `codex-rs/tui/src/bottom_pane/chat_composer.rs`
 - `codex-rs/tui/src/bottom_pane/textarea.rs`
 
+### QINT-IME-001：输入框下方显示输入法四维状态色块
+
+**目的**
+
+用户输入时不必移开视线即可看到输入法当前的四维状态（中英、简繁、全半角、全双拼），色块颜色
+与搜狗皮肤状态栏一致。状态由本机法桥（faqiao / ime-qiao）守护进程通过 IPC 提供。
+
+**必须保持的行为**
+
+- 功能默认关闭，设置 `CODEX_IME_STATUS=1` 或等价的真值才启用。连接地址经
+  `CODEX_IME_HOST`、`CODEX_IME_PORT`（默认 `127.0.0.1:41234`）配置，令牌经
+  `CODEX_IME_TOKEN` 传入；日志不得记录令牌。
+- 通过法桥 `SUB` 订阅 `EVENT STATE`，解析
+  `STATE mode=… caps=… width=… punct=… script=… scheme=…` 载荷；无法解析或字段为
+  `unknown` 时按未知处理，不得阻塞界面。
+- 输入框聚焦且可输入时，在输入框正下方第一行水平居中显示四个色块，顺序固定为
+  `中/英/A · 简/繁 · 半/角 · 全/双`；每个色块一个字带背景色，块与块之间空一格。
+- 色块颜色与皮肤状态栏一致：中文橙 `#FF7800`、英文/简体/半角蓝 `#0078FF`、大写浅蓝
+  `#5A96DC`、繁体/全角红 `#DC2828`、全拼绿 `#00965A`、双拼紫 `#9646BE`；字色按对比度
+  选黑或白；未知状态显示灰底 `·`。
+- 输入框失焦、输入被禁用或守护进程未上报状态时不显示色块；色块绘制不得破坏底部提示行
+  现有内容与窄终端布局。
+- 守护进程不可用、连接断开时不得阻塞编辑器：短超时连接、自动重试，并保留最后一次状态。
+- 不改变 `GET`/`SET`/`EVENT MODE` 旧协议与 Vim 输入法同步（QINT-VIM-001）的行为。
+
+**验收条件**
+
+- 单元测试覆盖 `STATE` 载荷解析（含 `unknown` 字段与畸形输入）和色块标签/颜色映射。
+- Windows 实测：法桥运行、输入框聚焦时四个色块按上述颜色与文字显示；切换中英、简繁、
+  全半角、全双拼后色块随之更新；失焦时隐藏；法桥退出后界面无阻塞且色块不再显示。
+- 法桥协议回环验证：`PING→PONG`、`HELLO→OK ime-qiao 1`、`GET→MODE zh/en`、
+  `STATE→STATE …`、`SUB→OK + EVENT MODE + EVENT STATE`、`QUIT→BYE`。
+
+**当前实现线索**
+
+- `codex-rs/tui/src/ime_status.rs`
+- `codex-rs/tui/src/bottom_pane/chat_composer.rs`
+- `codex-rs/tui/src/bottom_pane/chat_composer/composer_layout.rs`
+
 ### QINT-EDITOR-001：Windows 外部编辑器的特殊键可用
 
 **目的**
@@ -335,6 +374,7 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | Windows 外部编辑器交接 | 是 | TUI 控制台输入管理 |
 | 更新提示默认跳过 | 是 | TUI |
 | 会话持有者与项目过滤 | 是 | app-server、协议与 TUI |
+| 输入法四维状态色块 | 是 | TUI，默认关闭（`CODEX_IME_STATUS=1`） |
 | qqz 版本和构建溯源 | 是 | 二进制版本与包元数据 |
 | 稳定构建、预览、部署脚本 | 否 | 仓库工具 |
 | Codex 远程路由和 app-server 服务配置 | 否 | `mh_tools/codex-fleet/` |
@@ -384,3 +424,4 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | 2026-12-19 | 修正预览命令 PATH 隔离：只暴露专用 `codexp.exe`，避免预览包中的 `codex.exe` 遮蔽正式版；本地与 wkpc 已迁移验证 |
 | 2026-12-19 | 完成 0.179.0 移植、自动化与预览包验收；记录 12 项意图结果并更新已核对基线 |
 | 2026-12-19 | 建立设计意图基线；汇总 0.172 至 0.178 累积定制，明确按意图重做优先于机械保留旧实现 |
+| 2026-12-20 | 新增 QINT-IME-001：输入框下方输入法四维状态色块，对接法桥 STATE 协议；代码与意图条目同批提交，待 wkwj 编译调测 |
