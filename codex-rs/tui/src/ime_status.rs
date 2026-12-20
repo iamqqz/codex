@@ -55,14 +55,12 @@ struct DaemonConfig {
 
 impl DaemonConfig {
     fn from_env() -> Option<Self> {
-        let enabled = std::env::var("CODEX_IME_STATUS")
-            .ok()
-            .is_some_and(|value| {
-                matches!(
-                    value.to_ascii_lowercase().as_str(),
-                    "1" | "true" | "yes" | "on"
-                )
-            });
+        let enabled = std::env::var("CODEX_IME_STATUS").ok().is_some_and(|value| {
+            matches!(
+                value.to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        });
         if !enabled {
             return None;
         }
@@ -262,8 +260,9 @@ fn subscribe(config: &DaemonConfig) -> std::io::Result<()> {
         match reader.read_line(&mut line) {
             Ok(0) => return Ok(()),
             Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
-                || error.kind() == std::io::ErrorKind::TimedOut =>
+            Err(error)
+                if error.kind() == std::io::ErrorKind::WouldBlock
+                    || error.kind() == std::io::ErrorKind::TimedOut =>
             {
                 continue;
             }
