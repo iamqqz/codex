@@ -86,8 +86,7 @@ pub(crate) fn snapshot() -> Option<ImeState> {
     SNAPSHOT
         .get()
         .and_then(|cell| cell.lock().ok())
-        .copied()
-        .flatten()
+        .and_then(|snapshot| *snapshot)
 }
 
 /// The four colored blocks rendered below the input box, in the same order as
