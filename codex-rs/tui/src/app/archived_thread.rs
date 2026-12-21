@@ -37,7 +37,7 @@ pub(super) fn show_read_only_thread_with_application(
     app: &mut App,
     thread_id: ThreadId,
     reason: ReadOnlyThread,
-    writer_application: Option<String>,
+    _writer_application: Option<String>,
 ) {
     let channel = app.ensure_thread_channel(thread_id);
     match reason {
@@ -48,8 +48,7 @@ pub(super) fn show_read_only_thread_with_application(
         ReadOnlyThread::ExternalWriter => channel.mark_external_writer(),
     }
     if reason == ReadOnlyThread::ExternalWriter {
-        app.chat_widget
-            .show_external_writer_thread_with_application(writer_application);
+        app.chat_widget.show_external_writer_thread();
     } else {
         app.chat_widget.show_read_only_thread(reason);
     }

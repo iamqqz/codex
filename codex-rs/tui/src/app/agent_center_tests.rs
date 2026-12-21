@@ -188,6 +188,10 @@ async fn task_row_shows_the_conversation_opener() {
         ThreadStatus::Idle,
     );
     let mut view = app.agents_overview_view(vec![task], Some(id));
+    let unowned = screen(&view, /*width*/ 100, /*height*/ 16);
+    assert!(!unowned.contains('@'));
+    assert!(!unowned.contains('×'));
+
     let key = view.rows[0].backend_id.unwrap().thread(id);
     let mut openers = std::collections::HashMap::new();
     openers.insert(
@@ -199,11 +203,20 @@ async fn task_row_shows_the_conversation_opener() {
         },
     );
     view.set_openers(&openers);
-    assert!(screen(&view, /*width*/ 100, /*height*/ 16).contains("open in Codex Desktop"));
+    let occupied = screen(&view, /*width*/ 100, /*height*/ 16);
+    assert!(occupied.contains("×"));
+    assert!(!occupied.contains("Codex Desktop"));
 
     openers.get_mut(&key).unwrap().is_current_connection = true;
     view.set_openers(&openers);
-    assert!(screen(&view, /*width*/ 100, /*height*/ 16).contains("open here"));
+    assert!(screen(&view, /*width*/ 100, /*height*/ 16).contains("@"));
+
+    view.handle_key_event(KeyCode::Char('?').into());
+    let help = screen(&view, /*width*/ 100, /*height*/ 32);
+    assert!(help.contains("@"));
+    assert!(help.contains("×"));
+    assert!(help.contains("Open in this instance"));
+    assert!(help.contains("Open in another Codex CLI instance"));
 }
 
 #[tokio::test]

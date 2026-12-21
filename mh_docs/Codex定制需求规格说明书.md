@@ -284,7 +284,7 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 - 真实持有关系以操作系统文件锁为准；邻近的 JSON 元数据只用于说明持有者。
 - 协议和内部持有信息可以继续保存应用名称、版本和连接身份，供跨应用判断与后续扩展使用，但这些
   信息不得出现在 CLI 的 Agents 总览中。
-- Agents 总览在独立的持有位置使用单字符 ASCII 标记：
+- Agents 总览在独立的持有位置使用单字符标记：
   - 当前 CLI 实例持有会话时显示 `@`。
   - 另一个 CLI 实例持有会话时显示 `×`。
   - 没有界面实例持有时不显示持有标记。
@@ -320,7 +320,8 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 - `codex-rs/tui/src/app/archived_thread.rs`
 
 截至本次修订，`codex-qqz-0.179.0-qqz4-20261221.zip` 仍显示 `open here` 和
-`open in Codex CLI`。本节规定的 `@` / `×` 界面语言尚未实现，不能用该发布包宣称已经满足。
+`open in Codex CLI`。当前源码已按本节改为 `@` / `×`，尚需在下一次定制构建中完成包内验收；
+不能用旧的 qqz4 发布包宣称已经满足。
 
 ### QINT-AGENTS-001：Agents 总览可按当前项目过滤
 
@@ -428,7 +429,7 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | `QINT-VIM-002` | 否 | 适配移植 | `codex-rs/tui/src/bottom_pane/chat_composer.rs`、`codex-rs/tui/src/bottom_pane/textarea.rs` | 输入框模式提示、提示符与光标形状 3/3 通过 | 左侧 `›` 固定为无彩色粗体，保留窄终端布局 |
 | `QINT-EDITOR-001` | 否 | 适配移植 | `codex-rs/tui/src/tui/windows_console.rs` | Windows 外部编辑器交接 3/3 通过 | 覆盖退格、回车和原生输入模式恢复 |
 | `QINT-UPDATE-001` | 否 | 适配移植 | `codex-rs/tui/src/update_prompt.rs` | 默认跳过更新 1/1 通过 | 只有明确选择更新才执行安装 |
-| `QINT-SESSION-001` | 否 | 适配移植 | `codex-rs/app-server/src/session_open.rs`、`codex-rs/tui/src/app/agent_center/` | 文件锁与占用者 3/3 通过；`@` / `×` 展示尚未实现 | qqz4 仍显示 `open here` / `open in Codex CLI`；按本规格继续修改 |
+| `QINT-SESSION-001` | 否 | 适配移植 | `codex-rs/app-server/src/session_open.rs`、`codex-rs/tui/src/app/agent_center/` | 文件锁与占用者 3/3 通过；`@` / `×` 源码已实现并完成聚焦测试 | qqz4 仍显示 `open here` / `open in Codex CLI`；待下一次定制构建包内验收 |
 | `QINT-AGENTS-001` | 否 | 适配移植 | `codex-rs/tui/src/app/agents_overview_view.rs`、`codex-rs/tui/src/app/agent_center/` | 当前项目过滤 1/1 通过 | 保留分组与计数一致性 |
 | `QINT-IME-001` | 否 | 新增 | `codex-rs/tui/src/ime_status.rs`、`codex-rs/tui/src/bottom_pane/chat_composer.rs`、`codex-rs/tui/src/bottom_pane/chat_composer/composer_layout.rs` | `cargo test --locked -p codex-tui --lib ime_status` 9/9 通过；`cargo check --locked -p codex-tui -p codex-cli` 通过；qqz4 包已发布本地与 wkpc 的 `codexp` 预览并验证版本输出 | 实机四维状态切换与断线占位待法桥更新后目测验收 |
 | `QINT-RELEASE-001` | 否 | 适配移植 | `scripts/build-codex-stable-release.ps1`、`scripts/update-codex-stable.ps1` | 包版本、二进制版本、哈希与源码提交一致；ZIP SHA-256 为 `47C1E59E6ACEB097470AAA5B4809ABAF29BB82F861DE7B73CFF5B8E3C70092D4` | 包内本地修改清单已覆盖本表全部随包功能 |

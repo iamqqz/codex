@@ -151,6 +151,14 @@ impl AgentsOverviewView {
             key: key_hint::alt(KeyCode::Char('p')).display_label(),
             action: "Project scope",
         });
+        view.entries.push(Shortcut {
+            key: "@".to_string(),
+            action: "Open in this instance",
+        });
+        view.entries.push(Shortcut {
+            key: "×".to_string(),
+            action: "Open in another Codex CLI instance",
+        });
         let mut lines = vec!["Task shortcuts".bold().into(), Line::default()];
         lines.extend(crate::shortcut_help::group_lines(
             [navigate, tasks, view],

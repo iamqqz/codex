@@ -540,12 +540,12 @@ impl AgentsOverviewView {
                 .and_then(|backend_id| state.openers.get(&backend_id.thread(task.thread_id)))
             {
                 let badge_text = if opener.is_current_connection {
-                    "  open here".to_string()
+                    "  @"
                 } else {
-                    format!("  open in {}", opener.application)
+                    "  ×"
                 };
                 let badge_width = badge_text.width() as u16;
-                if title.width >= badge_width.saturating_add(/*minimum title*/ 12) {
+                if title.width >= badge_width {
                     let badge = Rect::new(
                         title.right() - badge_width,
                         title.y,

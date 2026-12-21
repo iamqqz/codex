@@ -35,4 +35,4 @@ expression: "screen(&view, width, height)"
   /         Search
   ⌃g        Group
   ⌥p        Project scope
-  esc back
+  esc back · ↑/↓ scroll

@@ -10755,7 +10755,11 @@ async fn external_writer_escape_preserves_snapshot_and_explicit_quits() -> Resul
         );
         assert!(requests.lock().unwrap().iter().all(|request| matches!(
             request.method.as_str(),
-            "thread/read" | "thread/list" | "thread/loaded/list" | "thread/turns/list"
+            "thread/read"
+                | "thread/list"
+                | "thread/loaded/list"
+                | "thread/open/list"
+                | "thread/turns/list"
         )));
         server.shutdown().await?;
         proxy.await??;

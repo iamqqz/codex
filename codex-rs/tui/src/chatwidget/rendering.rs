@@ -124,14 +124,8 @@ impl BlockedThreadNotice<'_> {
     fn read_only_card_lines(&self, reason: ReadOnlyThread, width: u16) -> Vec<Line<'static>> {
         let (prefix, title, indent) = match reason {
             ReadOnlyThread::ExternalWriter => {
-                let title = self
-                    .widget
-                    .external_writer_application
-                    .as_ref()
-                    .map_or_else(
-                        || "This conversation is open in another app".to_string(),
-                        |application| format!("This conversation is open in {application}"),
-                    );
+                let title =
+                    "This conversation is already open in another Codex CLI instance".to_string();
                 ("🔒  ", title, "    ")
             }
             ReadOnlyThread::Unarchived => ("", "This thread was unarchived".to_string(), ""),

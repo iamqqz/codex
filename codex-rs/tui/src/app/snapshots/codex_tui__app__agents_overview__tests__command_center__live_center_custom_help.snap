@@ -12,8 +12,8 @@ expression: "screen(&view, 100, 24)"
   j      Down              w          New worktree    /         Search
   enter  Open              o          Resume          ⌃g        Group
   pgdn   Page down         f          Fork            ⌥p        Project scope
-  home   First item        z r        Rename
-  f8     Last item         x          Stop
+  home   First item        z r        Rename          @         Open in this instance
+  f8     Last item         x          Stop            ×         Open in another Codex CLI instance
   ⇧j     Next group        h          Hide
   ⇧k     Previous group    backspace  Delete
   ⌃c     Quit              z p        Pin/unpin

@@ -284,7 +284,7 @@ async fn unarchived_child_writer_conflict_preserves_retry_notice_and_draft() -> 
         ),
     );
     insta::assert_snapshot!(render_bottom_popup(&app.chat_widget, /*width*/ 100), @"
-      🔒   This conversation is open in another app                                          r to retry
+      🔒   This conversation is already open in another Codex CLI instance                   r to retry
           Close it there and press R to continue here.
 
        r retry   f fork   ←/esc command center   ⌃c/q exit   ⌃t transcript

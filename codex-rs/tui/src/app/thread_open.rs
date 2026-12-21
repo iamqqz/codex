@@ -83,15 +83,8 @@ impl ThreadOpenState {
             Some(Restriction::Provider(error)) => {
                 widget.show_provider_error(error.clone(), /*rejected_message_id*/ None)
             }
-            Some(Restriction::ReadOnly {
-                reason,
-                writer_application,
-            }) => {
-                if *reason == ReadOnlyThread::ExternalWriter {
-                    widget.show_external_writer_thread_with_application(writer_application.clone());
-                } else {
-                    widget.show_read_only_thread(*reason);
-                }
+            Some(Restriction::ReadOnly { reason, .. }) => {
+                widget.show_read_only_thread(*reason);
             }
             None => {}
         }

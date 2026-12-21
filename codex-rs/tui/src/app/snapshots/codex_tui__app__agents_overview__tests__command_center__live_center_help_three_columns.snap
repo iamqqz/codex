@@ -12,8 +12,8 @@ expression: "screen(&view, width, height)"
   ↓      Down              w          New worktree    /         Search
   enter  Open              o          Resume          ⌃g        Group
   pgup   Page up           f          Fork            ⌥p        Project scope
-  pgdn   Page down         r          Rename
-  g      First item        x          Stop
+  pgdn   Page down         r          Rename          @         Open in this instance
+  g      First item        x          Stop            ×         Open in another Codex CLI instance
   ⇧g     Last item         a          Archive
   ⇧↓     Next group        h          Hide
   ⇧↑     Previous group    backspace  Delete
