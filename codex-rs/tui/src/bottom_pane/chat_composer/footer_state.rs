@@ -45,7 +45,6 @@ use std::time::Duration;
 /// Resolved rectangles shared by painting and cursor placement, without retained layout state.
 pub(super) struct ComposerLayout {
     pub(super) status: Rect,
-    pub(super) ime_status: Rect,
     pub(super) composer: Rect,
     pub(super) remote_images: Rect,
     pub(super) thumbnails: Rect,

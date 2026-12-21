@@ -2,10 +2,10 @@
 
 //! Input-method status indicator driven by the faqiao (ime-qiao) daemon.
 //!
-//! Subscribes to the daemon's line protocol and keeps the latest four-way IME
-//! state (Chinese/English, simplified/traditional, full/half width, full/double
-//! pinyin) in a snapshot that the composer renders as fixed-width blocks
-//! directly below the input box.
+//! Subscribes to the daemon's line protocol and keeps the latest IME state
+//! (Chinese/English with Caps Lock, full/half width, and Chinese/English
+//! punctuation) in a snapshot that the composer renders as fixed-width blocks
+//! on the input box's bottom border.
 //!
 //! The indicator is always present while the input is active. Connection
 //! settings can be tuned with `CODEX_IME_HOST`, `CODEX_IME_PORT` (default
@@ -40,16 +40,21 @@ pub(crate) enum ImeMode {
     English,
 }
 
+/// Active Chinese/English punctuation mode.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ImePunctuation {
+    Chinese,
+    English,
+}
+
 /// The daemon-reported input-method state. Fields are `Option` where the
-/// daemon can report `unknown` (for example while the Sogou status bar that
-/// drives simplified/traditional detection is not on screen).
+/// daemon can report `unknown`.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct ImeState {
     pub(crate) mode: Option<ImeMode>,
     pub(crate) caps_lock: bool,
     pub(crate) full_width: Option<bool>,
-    pub(crate) simplified: Option<bool>,
-    pub(crate) shuangpin: Option<bool>,
+    pub(crate) punctuation: Option<ImePunctuation>,
 }
 
 struct DaemonConfig {
@@ -94,16 +99,15 @@ pub(crate) fn snapshot() -> ImeState {
         .unwrap_or_default()
 }
 
-/// The bracketed four-slot status row: `[中/英/A 简/繁 半/角 全/双]`.
+/// The bracketed three-slot status row: `[中/英/A 半/角 。/.]`.
 /// Unknown slots use fixed-width `··` placeholders.
 pub(crate) fn indicator_line(state: ImeState) -> Line<'static> {
-    let marker_style = Style::default().add_modifier(Modifier::DIM);
+    let marker_style = Style::default().fg(Color::DarkGray);
     let mut spans = vec![Span::styled("[", marker_style)];
     for (index, span) in [
         chinese_english_block(state.mode, state.caps_lock),
-        script_block(state.simplified),
         width_block(state.full_width),
-        scheme_block(state.shuangpin),
+        punctuation_block(state.punctuation),
     ]
     .into_iter()
     .enumerate()
@@ -128,14 +132,6 @@ fn chinese_english_block(mode: Option<ImeMode>, caps_lock: bool) -> Span<'static
     }
 }
 
-fn script_block(simplified: Option<bool>) -> Span<'static> {
-    match simplified {
-        Some(true) => colored_block("简", RGB_BLUE, Color::Black),
-        Some(false) => colored_block("繁", RGB_RED, Color::White),
-        None => dim_block(),
-    }
-}
-
 fn width_block(full_width: Option<bool>) -> Span<'static> {
     match full_width {
         Some(false) => colored_block("半", RGB_BLUE, Color::Black),
@@ -144,10 +140,10 @@ fn width_block(full_width: Option<bool>) -> Span<'static> {
     }
 }
 
-fn scheme_block(shuangpin: Option<bool>) -> Span<'static> {
-    match shuangpin {
-        Some(false) => colored_block("全", RGB_GREEN, Color::Black),
-        Some(true) => colored_block("双", RGB_PURPLE, Color::White),
+fn punctuation_block(punctuation: Option<ImePunctuation>) -> Span<'static> {
+    match punctuation {
+        Some(ImePunctuation::Chinese) => colored_block("。", RGB_ORANGE, Color::Black),
+        Some(ImePunctuation::English) => colored_block(". ", RGB_BLUE, Color::Black),
         None => dim_block(),
     }
 }
@@ -171,8 +167,6 @@ const RGB_ORANGE: Color = Color::Rgb(0xFF, 0x78, 0x00);
 const RGB_BLUE: Color = Color::Rgb(0x00, 0x78, 0xFF);
 const RGB_A: Color = Color::Rgb(0x5A, 0x96, 0xDC);
 const RGB_RED: Color = Color::Rgb(0xDC, 0x28, 0x28);
-const RGB_GREEN: Color = Color::Rgb(0x00, 0x96, 0x5A);
-const RGB_PURPLE: Color = Color::Rgb(0x96, 0x46, 0xBE);
 const RGB_GRAY: Color = Color::Rgb(0x80, 0x80, 0x80);
 
 /// Parse a `STATE mode=… caps=… width=… punct=… script=… scheme=…` payload.
@@ -199,20 +193,15 @@ fn parse_state(payload: &str) -> Option<ImeState> {
                     _ => None,
                 };
             }
-            "script" => {
-                state.simplified = match value {
-                    "simp" => Some(true),
-                    "trad" => Some(false),
+            "punct" => {
+                state.punctuation = match value {
+                    "cn" => Some(ImePunctuation::Chinese),
+                    "en" => Some(ImePunctuation::English),
                     _ => None,
                 };
             }
-            "scheme" => {
-                state.shuangpin = match value {
-                    "sp" => Some(true),
-                    "qp" => Some(false),
-                    _ => None,
-                };
-            }
+            // `script` and `scheme` remain in the wire protocol but are
+            // intentionally not displayed until their sources are restored.
             _ => {}
         }
     }
@@ -314,33 +303,32 @@ fn subscribe(config: &DaemonConfig) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::ImeMode;
+    use super::ImePunctuation;
     use super::ImeState;
     use super::indicator_line;
     use super::parse_event_state_line;
     use super::parse_state;
     use ratatui::style::Color;
-    use ratatui::style::Modifier;
 
     #[test]
     fn parses_full_state_payload() {
         let state =
-            parse_state("mode=zh caps=off width=half punct=cn script=simp scheme=sp").unwrap();
+            parse_state("mode=zh caps=off width=half punct=cn script=unknown scheme=unknown")
+                .unwrap();
         assert_eq!(state.mode, Some(ImeMode::Chinese));
         assert!(!state.caps_lock);
         assert_eq!(state.full_width, Some(false));
-        assert_eq!(state.simplified, Some(true));
-        assert_eq!(state.shuangpin, Some(true));
+        assert_eq!(state.punctuation, Some(ImePunctuation::Chinese));
     }
 
     #[test]
     fn unknown_fields_parse_as_none() {
         let state =
-            parse_state("mode=en caps=off width=full punct=en script=unknown scheme=unknown")
+            parse_state("mode=en caps=off width=full punct=unknown script=unknown scheme=unknown")
                 .unwrap();
         assert_eq!(state.mode, Some(ImeMode::English));
         assert_eq!(state.full_width, Some(true));
-        assert_eq!(state.simplified, None);
-        assert_eq!(state.shuangpin, None);
+        assert_eq!(state.punctuation, None);
     }
 
     #[test]
@@ -351,21 +339,21 @@ mod tests {
 
     #[test]
     fn parses_subscription_events_and_ignores_legacy_mode_events() {
-        let state =
-            parse_event_state_line("EVENT STATE mode=zh caps=off width=half script=simp scheme=sp")
-                .unwrap();
+        let state = parse_event_state_line(
+            "EVENT STATE mode=zh caps=off width=half punct=cn script=unknown scheme=unknown",
+        )
+        .unwrap();
         assert_eq!(state.mode, Some(ImeMode::Chinese));
-        assert_eq!(state.simplified, Some(true));
-        assert_eq!(state.shuangpin, Some(true));
+        assert_eq!(state.punctuation, Some(ImePunctuation::Chinese));
 
-        let state =
-            parse_event_state_line("STATE mode=en caps=on width=full script=trad scheme=qp")
-                .unwrap();
+        let state = parse_event_state_line(
+            "STATE mode=en caps=on width=full punct=en script=unknown scheme=unknown",
+        )
+        .unwrap();
         assert_eq!(state.mode, Some(ImeMode::English));
         assert!(state.caps_lock);
         assert_eq!(state.full_width, Some(true));
-        assert_eq!(state.simplified, Some(false));
-        assert_eq!(state.shuangpin, Some(false));
+        assert_eq!(state.punctuation, Some(ImePunctuation::English));
         assert!(parse_event_state_line("EVENT MODE zh").is_none());
     }
 
@@ -375,8 +363,7 @@ mod tests {
             mode: Some(ImeMode::Chinese),
             caps_lock: false,
             full_width: Some(false),
-            simplified: Some(false),
-            shuangpin: Some(true),
+            punctuation: Some(ImePunctuation::Chinese),
         };
         let line = indicator_line(state);
         let labels = line
@@ -384,14 +371,13 @@ mod tests {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<Vec<_>>();
-        assert_eq!(labels, ["[", "中", " ", "繁", " ", "半", " ", "双", "]"]);
-        assert_eq!(line.width(), 13);
-        assert!(line.spans[0].style.add_modifier.contains(Modifier::DIM));
-        assert!(line.spans[8].style.add_modifier.contains(Modifier::DIM));
+        assert_eq!(labels, ["[", "中", " ", "半", " ", "。", "]"]);
+        assert_eq!(line.width(), 10);
+        assert_eq!(line.spans[0].style.fg, Some(Color::DarkGray));
+        assert_eq!(line.spans[6].style.fg, Some(Color::DarkGray));
         assert_eq!(line.spans[1].style.bg, Some(Color::Rgb(0xFF, 0x78, 0x00)));
-        assert_eq!(line.spans[3].style.bg, Some(Color::Rgb(0xDC, 0x28, 0x28)));
-        assert_eq!(line.spans[3].style.fg, Some(Color::White));
-        assert_eq!(line.spans[7].style.bg, Some(Color::Rgb(0x96, 0x46, 0xBE)));
+        assert_eq!(line.spans[3].style.bg, Some(Color::Rgb(0x00, 0x78, 0xFF)));
+        assert_eq!(line.spans[5].style.bg, Some(Color::Rgb(0xFF, 0x78, 0x00)));
     }
 
     #[test]
@@ -402,8 +388,8 @@ mod tests {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<Vec<_>>();
-        assert_eq!(labels, ["[", "··", " ", "··", " ", "··", " ", "··", "]"]);
-        assert_eq!(line.width(), 13);
+        assert_eq!(labels, ["[", "··", " ", "··", " ", "··", "]"]);
+        assert_eq!(line.width(), 10);
         assert_eq!(line.spans[1].style.bg, Some(Color::Rgb(0x80, 0x80, 0x80)));
     }
 
@@ -413,8 +399,7 @@ mod tests {
             mode: Some(ImeMode::Chinese),
             caps_lock: true,
             full_width: Some(false),
-            simplified: Some(true),
-            shuangpin: Some(false),
+            punctuation: Some(ImePunctuation::Chinese),
         };
         let line = indicator_line(state);
         let labels = line
@@ -422,8 +407,8 @@ mod tests {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<Vec<_>>();
-        assert_eq!(labels, ["[", "A ", " ", "简", " ", "半", " ", "全", "]"]);
-        assert_eq!(line.width(), 13);
+        assert_eq!(labels, ["[", "A ", " ", "半", " ", "。", "]"]);
+        assert_eq!(line.width(), 10);
         assert_eq!(line.spans[1].style.bg, Some(Color::Rgb(0x5A, 0x96, 0xDC)));
         assert_eq!(line.spans[1].style.fg, Some(Color::Black));
     }
@@ -433,9 +418,8 @@ mod tests {
         let state = ImeState {
             mode: Some(ImeMode::English),
             caps_lock: false,
-            full_width: Some(false),
-            simplified: None,
-            shuangpin: Some(true),
+            full_width: None,
+            punctuation: Some(ImePunctuation::English),
         };
         let line = indicator_line(state);
         let labels = line
@@ -443,7 +427,24 @@ mod tests {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<Vec<_>>();
-        assert_eq!(labels, ["[", "英", " ", "··", " ", "半", " ", "双", "]"]);
-        assert_eq!(line.width(), 13);
+        assert_eq!(labels, ["[", "英", " ", "··", " ", ". ", "]"]);
+        assert_eq!(line.width(), 10);
+    }
+
+    #[test]
+    fn maps_full_width_and_english_punctuation_to_the_palette() {
+        let line = indicator_line(ImeState {
+            mode: Some(ImeMode::English),
+            caps_lock: false,
+            full_width: Some(true),
+            punctuation: Some(ImePunctuation::English),
+        });
+        assert_eq!(line.spans[1].content.as_ref(), "英");
+        assert_eq!(line.spans[3].content.as_ref(), "角");
+        assert_eq!(line.spans[5].content.as_ref(), ". ");
+        assert_eq!(line.width(), 10);
+        assert_eq!(line.spans[3].style.bg, Some(Color::Rgb(0xDC, 0x28, 0x28)));
+        assert_eq!(line.spans[3].style.fg, Some(Color::White));
+        assert_eq!(line.spans[5].style.bg, Some(Color::Rgb(0x00, 0x78, 0xFF)));
     }
 }
