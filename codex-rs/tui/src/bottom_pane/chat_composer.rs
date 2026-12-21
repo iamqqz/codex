@@ -687,6 +687,8 @@ pub(crate) struct ChatComposer {
     footer: Box<FooterState>,
     has_focus: bool,
     frame_requester: Option<FrameRequester>,
+    #[cfg(test)]
+    ime_status_enabled_for_test: bool,
     sparkle: sparkle::Sparkle,
     effort_tier: Option<EffortTier>,
     effort_animation_style: Option<IgnitionStyle>,
@@ -856,6 +858,8 @@ impl ChatComposer {
             }),
             has_focus: has_input_focus,
             frame_requester: None,
+            #[cfg(test)]
+            ime_status_enabled_for_test: false,
             sparkle: sparkle::Sparkle::default(),
             effort_tier: None,
             effort_animation_style: None,
@@ -903,7 +907,25 @@ impl ChatComposer {
     }
 
     pub(crate) fn set_frame_requester(&mut self, frame_requester: FrameRequester) {
+        #[cfg(not(test))]
+        crate::ime_status::attach(frame_requester.clone());
         self.frame_requester = Some(frame_requester);
+    }
+
+    fn ime_status_enabled(&self) -> bool {
+        #[cfg(test)]
+        {
+            self.ime_status_enabled_for_test
+        }
+        #[cfg(not(test))]
+        {
+            true
+        }
+    }
+
+    #[cfg(test)]
+    fn enable_ime_status_for_test(&mut self) {
+        self.ime_status_enabled_for_test = true;
     }
 
     /// Records the effective reasoning tier, captures the outgoing status
@@ -4686,6 +4708,7 @@ impl ChatComposer {
     ) {
         let ComposerLayout {
             status,
+            ime_status: ime_status_rect,
             composer: composer_rect,
             remote_images: remote_images_rect,
             thumbnails,
@@ -4862,18 +4885,15 @@ impl ChatComposer {
         if let Some((warning_area, line)) = warning_notice {
             line.render(warning_area, buf);
         }
-        if !options.unfocused
-            && self.draft.input_enabled
-            && !footer_rect.is_empty()
-            && let Some(state) = crate::ime_status::snapshot()
-        {
-            let line = crate::ime_status::indicator_line(state);
-            let width = line.width().min(footer_rect.width as usize) as u16;
+        if !ime_status_rect.is_empty() {
+            let line = crate::ime_status::indicator_line(crate::ime_status::snapshot());
+            let width = line.width().min(ime_status_rect.width as usize) as u16;
             if width > 0 {
-                let x = footer_rect
+                ratatui::widgets::Clear.render(ime_status_rect, buf);
+                let x = ime_status_rect
                     .x
-                    .saturating_add(footer_rect.width.saturating_sub(width) / 2);
-                buf.set_line(x, footer_rect.y, &line, width);
+                    .saturating_add(ime_status_rect.width.saturating_sub(width) / 2);
+                buf.set_line(x, ime_status_rect.y, &line, width);
             }
         }
         if let Some(selection) = options.rendered_selection
@@ -6848,6 +6868,48 @@ mod tests {
             render_banner(&composer, "E");
         assert!(waiting_without_vim.contains("ESC AGAIN"));
         assert!(is_uncolored(waiting_without_vim_label_bg));
+    }
+
+    #[test]
+    fn ime_status_row_is_reserved_with_unknown_placeholders() {
+        use crate::render::renderable::Renderable;
+        use crate::tui::FrameRequester;
+
+        let (mut composer, _rx) = new_test_composer();
+        composer.set_frame_requester(FrameRequester::test_dummy());
+        composer.enable_ime_status_for_test();
+        composer.set_status_line_enabled(/*enabled*/ true);
+        composer.set_status_line(Some(Line::from("MODEL · ~/project").into()));
+        let width = 80;
+        let height = composer.desired_height(width);
+        let area = Rect::new(/*x*/ 0, /*y*/ 0, width, height);
+        let mut buffer = Buffer::empty(area);
+        composer.render(area, &mut buffer);
+        let layout = composer.layout_with_options(area, ComposerRenderOptions::default());
+        assert_eq!(layout.ime_status.height, 1);
+        assert!(layout.status.height > 0);
+        assert_eq!(layout.composer.bottom(), layout.ime_status.y);
+        assert_eq!(layout.ime_status.bottom(), layout.status.y);
+        assert_eq!(layout.status.bottom(), layout.footer.y);
+        let row = (layout.ime_status.x..layout.ime_status.right())
+            .map(|x| buffer[(x, layout.ime_status.y)].symbol())
+            .collect::<String>();
+        assert!(row.contains("[·· ·· ·· ··]"), "{row}");
+
+        let unfocused_layout = composer.layout_with_options(
+            area,
+            ComposerRenderOptions {
+                unfocused: true,
+                ..Default::default()
+            },
+        );
+        assert!(unfocused_layout.ime_status.is_empty());
+
+        let narrow = Rect::new(
+            /*x*/ 0, /*y*/ 0, /*width*/ 12, /*height*/ height,
+        );
+        let narrow_layout = composer.layout_with_options(narrow, ComposerRenderOptions::default());
+        assert!(narrow_layout.ime_status.is_empty());
     }
 
     #[test]

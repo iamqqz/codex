@@ -5,7 +5,7 @@ param(
     [string]$Version,
     [string]$UpstreamRemote = "upstream",
     [string]$ForbiddenRef = "origin/custom/integration",
-    [string]$FeatureName = "elevatedutf8-bashguard-vimime",
+    [string]$FeatureName = "elevatedutf8-bashguard-vimime-imestatus",
     [ValidateRange(1, 999)]
     [int]$BuildNumber = 1,
     [ValidateSet("release", "quick-release")]

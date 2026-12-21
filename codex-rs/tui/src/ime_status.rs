@@ -1,12 +1,15 @@
-//! Optional input-method status indicator driven by the faqiao (ime-qiao) daemon.
+#![cfg_attr(test, allow(dead_code))]
+
+//! Input-method status indicator driven by the faqiao (ime-qiao) daemon.
 //!
 //! Subscribes to the daemon's line protocol and keeps the latest four-way IME
 //! state (Chinese/English, simplified/traditional, full/half width, full/double
-//! pinyin) in a snapshot that the composer renders as colored blocks on the
-//! hint row directly below the input box.
+//! pinyin) in a snapshot that the composer renders as fixed-width blocks
+//! directly below the input box.
 //!
-//! Enabled only when `CODEX_IME_STATUS=1` is set; `CODEX_IME_HOST`,
-//! `CODEX_IME_PORT` (default 41234), and `CODEX_IME_TOKEN` tune the connection.
+//! The indicator is always present while the input is active. Connection
+//! settings can be tuned with `CODEX_IME_HOST`, `CODEX_IME_PORT` (default
+//! 41234), and `CODEX_IME_TOKEN`.
 
 use std::io::BufRead;
 use std::io::BufReader;
@@ -23,6 +26,8 @@ use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
+
+use crate::tui::FrameRequester;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
 const READ_TIMEOUT: Duration = Duration::from_millis(1000);
@@ -54,43 +59,46 @@ struct DaemonConfig {
 }
 
 impl DaemonConfig {
-    fn from_env() -> Option<Self> {
-        let enabled = std::env::var("CODEX_IME_STATUS").ok().is_some_and(|value| {
-            matches!(
-                value.to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        });
-        if !enabled {
-            return None;
-        }
-        Some(Self {
+    fn from_env() -> Self {
+        Self {
             host: std::env::var("CODEX_IME_HOST").unwrap_or_else(|_| "127.0.0.1".to_string()),
             port: std::env::var("CODEX_IME_PORT")
                 .ok()
                 .and_then(|value| value.parse().ok())
                 .unwrap_or(41234),
             token: std::env::var("CODEX_IME_TOKEN").unwrap_or_default(),
-        })
+        }
     }
 }
 
 static SNAPSHOT: OnceLock<Mutex<Option<ImeState>>> = OnceLock::new();
 static CLIENT_STARTED: OnceLock<()> = OnceLock::new();
+static FRAME_REQUESTER: OnceLock<Mutex<Option<FrameRequester>>> = OnceLock::new();
 
-/// Latest IME state, if the feature is enabled and the daemon has reported.
-pub(crate) fn snapshot() -> Option<ImeState> {
+/// Attach the TUI's shared frame requester and start the background client.
+pub(crate) fn attach(frame_requester: FrameRequester) {
+    let slot = FRAME_REQUESTER.get_or_init(|| Mutex::new(None));
+    if let Ok(mut slot) = slot.lock() {
+        *slot = Some(frame_requester);
+    }
     ensure_started();
+    request_redraw();
+}
+
+/// Latest IME state. Missing fields remain unknown and render as placeholders.
+pub(crate) fn snapshot() -> ImeState {
     SNAPSHOT
         .get()
         .and_then(|cell| cell.lock().ok())
         .and_then(|snapshot| *snapshot)
+        .unwrap_or_default()
 }
 
-/// The four colored blocks rendered below the input box, in the same order as
-/// the skin's status bar: 中/英(A) · 简/繁 · 半/角 · 全/双.
+/// The bracketed four-slot status row: `[中/英/A 简/繁 半/角 全/双]`.
+/// Unknown slots use fixed-width `··` placeholders.
 pub(crate) fn indicator_line(state: ImeState) -> Line<'static> {
-    let mut spans: Vec<Span<'static>> = Vec::new();
+    let marker_style = Style::default().add_modifier(Modifier::DIM);
+    let mut spans = vec![Span::styled("[", marker_style)];
     for (index, span) in [
         chinese_english_block(state.mode, state.caps_lock),
         script_block(state.simplified),
@@ -105,47 +113,48 @@ pub(crate) fn indicator_line(state: ImeState) -> Line<'static> {
         }
         spans.push(span);
     }
+    spans.push(Span::styled("]", marker_style));
     Line::from(spans)
 }
 
 fn chinese_english_block(mode: Option<ImeMode>, caps_lock: bool) -> Span<'static> {
     if caps_lock {
-        return colored_block('A', RGB_A, Color::Black);
+        return colored_block("A ", RGB_A, Color::Black);
     }
     match mode {
-        Some(ImeMode::Chinese) => colored_block('中', RGB_ORANGE, Color::Black),
-        Some(ImeMode::English) => colored_block('英', RGB_BLUE, Color::Black),
+        Some(ImeMode::Chinese) => colored_block("中", RGB_ORANGE, Color::Black),
+        Some(ImeMode::English) => colored_block("英", RGB_BLUE, Color::Black),
         None => dim_block(),
     }
 }
 
 fn script_block(simplified: Option<bool>) -> Span<'static> {
     match simplified {
-        Some(true) => colored_block('简', RGB_BLUE, Color::Black),
-        Some(false) => colored_block('繁', RGB_RED, Color::White),
+        Some(true) => colored_block("简", RGB_BLUE, Color::Black),
+        Some(false) => colored_block("繁", RGB_RED, Color::White),
         None => dim_block(),
     }
 }
 
 fn width_block(full_width: Option<bool>) -> Span<'static> {
     match full_width {
-        Some(false) => colored_block('半', RGB_BLUE, Color::Black),
-        Some(true) => colored_block('角', RGB_RED, Color::White),
+        Some(false) => colored_block("半", RGB_BLUE, Color::Black),
+        Some(true) => colored_block("角", RGB_RED, Color::White),
         None => dim_block(),
     }
 }
 
 fn scheme_block(shuangpin: Option<bool>) -> Span<'static> {
     match shuangpin {
-        Some(false) => colored_block('全', RGB_GREEN, Color::Black),
-        Some(true) => colored_block('双', RGB_PURPLE, Color::White),
+        Some(false) => colored_block("全", RGB_GREEN, Color::Black),
+        Some(true) => colored_block("双", RGB_PURPLE, Color::White),
         None => dim_block(),
     }
 }
 
-fn colored_block(label: char, background: Color, foreground: Color) -> Span<'static> {
+fn colored_block(label: &'static str, background: Color, foreground: Color) -> Span<'static> {
     Span::styled(
-        label.to_string(),
+        label,
         Style::default()
             .fg(foreground)
             .bg(background)
@@ -154,7 +163,7 @@ fn colored_block(label: char, background: Color, foreground: Color) -> Span<'sta
 }
 
 fn dim_block() -> Span<'static> {
-    Span::styled("·", Style::default().fg(Color::Black).bg(RGB_GRAY))
+    Span::styled("··", Style::default().fg(Color::Black).bg(RGB_GRAY))
 }
 
 // Skin palette, mirroring the status-bar indicator colors.
@@ -210,28 +219,56 @@ fn parse_state(payload: &str) -> Option<ImeState> {
     seen.then_some(state)
 }
 
+fn parse_event_state_line(line: &str) -> Option<ImeState> {
+    let trimmed = line.trim();
+    let payload = trimmed
+        .strip_prefix("EVENT ")
+        .unwrap_or(trimmed)
+        .strip_prefix("STATE ")
+        .unwrap_or("");
+    if payload.is_empty() {
+        return None;
+    }
+    parse_state(payload)
+}
+
 fn ensure_started() {
     CLIENT_STARTED.get_or_init(|| {
-        if let Some(config) = DaemonConfig::from_env() {
-            let _ = thread::Builder::new()
-                .name("codex-ime-status".to_string())
-                .spawn(move || run_client(&config));
-        }
+        let config = DaemonConfig::from_env();
+        let _ = thread::Builder::new()
+            .name("codex-ime-status".to_string())
+            .spawn(move || run_client(&config));
     });
 }
 
 fn set_snapshot(state: Option<ImeState>) {
-    if let Some(cell) = SNAPSHOT.get()
-        && let Ok(mut snapshot) = cell.lock()
+    let mut changed = false;
+    let cell = SNAPSHOT.get_or_init(|| Mutex::new(None));
+    if let Ok(mut snapshot) = cell.lock()
+        && *snapshot != state
     {
         *snapshot = state;
+        changed = true;
+    }
+    if changed {
+        request_redraw();
+    }
+}
+
+fn request_redraw() {
+    let requester = FRAME_REQUESTER
+        .get()
+        .and_then(|slot| slot.lock().ok())
+        .and_then(|slot| slot.clone());
+    if let Some(requester) = requester {
+        requester.schedule_frame();
     }
 }
 
 fn run_client(config: &DaemonConfig) {
     loop {
-        // Normal disconnect: keep the last state and retry shortly.
         let _ = subscribe(config);
+        set_snapshot(None);
         thread::sleep(RETRY_DELAY);
     }
 }
@@ -268,16 +305,7 @@ fn subscribe(config: &DaemonConfig) -> std::io::Result<()> {
             }
             Err(error) => return Err(error),
         }
-        let trimmed = line.trim();
-        let payload = trimmed
-            .strip_prefix("EVENT ")
-            .unwrap_or(trimmed)
-            .strip_prefix("STATE ")
-            .unwrap_or("");
-        if payload.is_empty() {
-            continue;
-        }
-        if let Some(state) = parse_state(payload) {
+        if let Some(state) = parse_event_state_line(&line) {
             set_snapshot(Some(state));
         }
     }
@@ -288,8 +316,10 @@ mod tests {
     use super::ImeMode;
     use super::ImeState;
     use super::indicator_line;
+    use super::parse_event_state_line;
     use super::parse_state;
     use ratatui::style::Color;
+    use ratatui::style::Modifier;
 
     #[test]
     fn parses_full_state_payload() {
@@ -320,6 +350,26 @@ mod tests {
     }
 
     #[test]
+    fn parses_subscription_events_and_ignores_legacy_mode_events() {
+        let state =
+            parse_event_state_line("EVENT STATE mode=zh caps=off width=half script=simp scheme=sp")
+                .unwrap();
+        assert_eq!(state.mode, Some(ImeMode::Chinese));
+        assert_eq!(state.simplified, Some(true));
+        assert_eq!(state.shuangpin, Some(true));
+
+        let state =
+            parse_event_state_line("STATE mode=en caps=on width=full script=trad scheme=qp")
+                .unwrap();
+        assert_eq!(state.mode, Some(ImeMode::English));
+        assert!(state.caps_lock);
+        assert_eq!(state.full_width, Some(true));
+        assert_eq!(state.simplified, Some(false));
+        assert_eq!(state.shuangpin, Some(false));
+        assert!(parse_event_state_line("EVENT MODE zh").is_none());
+    }
+
+    #[test]
     fn indicator_line_uses_skin_palette() {
         let state = ImeState {
             mode: Some(ImeMode::Chinese),
@@ -334,11 +384,14 @@ mod tests {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<Vec<_>>();
-        assert_eq!(labels, ["中", " ", "繁", " ", "半", " ", "双"]);
-        assert_eq!(line.spans[0].style.bg, Some(Color::Rgb(0xFF, 0x78, 0x00)));
-        assert_eq!(line.spans[2].style.bg, Some(Color::Rgb(0xDC, 0x28, 0x28)));
-        assert_eq!(line.spans[2].style.fg, Some(Color::White));
-        assert_eq!(line.spans[6].style.bg, Some(Color::Rgb(0x96, 0x46, 0xBE)));
+        assert_eq!(labels, ["[", "中", " ", "繁", " ", "半", " ", "双", "]"]);
+        assert_eq!(line.width(), 13);
+        assert!(line.spans[0].style.add_modifier.contains(Modifier::DIM));
+        assert!(line.spans[8].style.add_modifier.contains(Modifier::DIM));
+        assert_eq!(line.spans[1].style.bg, Some(Color::Rgb(0xFF, 0x78, 0x00)));
+        assert_eq!(line.spans[3].style.bg, Some(Color::Rgb(0xDC, 0x28, 0x28)));
+        assert_eq!(line.spans[3].style.fg, Some(Color::White));
+        assert_eq!(line.spans[7].style.bg, Some(Color::Rgb(0x96, 0x46, 0xBE)));
     }
 
     #[test]
@@ -349,7 +402,48 @@ mod tests {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<Vec<_>>();
-        assert_eq!(labels, ["·", " ", "·", " ", "·", " ", "·"]);
-        assert_eq!(line.spans[0].style.bg, Some(Color::Rgb(0x80, 0x80, 0x80)));
+        assert_eq!(labels, ["[", "··", " ", "··", " ", "··", " ", "··", "]"]);
+        assert_eq!(line.width(), 13);
+        assert_eq!(line.spans[1].style.bg, Some(Color::Rgb(0x80, 0x80, 0x80)));
+    }
+
+    #[test]
+    fn caps_lock_replaces_the_language_slot_with_a() {
+        let state = ImeState {
+            mode: Some(ImeMode::Chinese),
+            caps_lock: true,
+            full_width: Some(false),
+            simplified: Some(true),
+            shuangpin: Some(false),
+        };
+        let line = indicator_line(state);
+        let labels = line
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>();
+        assert_eq!(labels, ["[", "A ", " ", "简", " ", "半", " ", "全", "]"]);
+        assert_eq!(line.width(), 13);
+        assert_eq!(line.spans[1].style.bg, Some(Color::Rgb(0x5A, 0x96, 0xDC)));
+        assert_eq!(line.spans[1].style.fg, Some(Color::Black));
+    }
+
+    #[test]
+    fn partial_state_keeps_unknown_slots_visible() {
+        let state = ImeState {
+            mode: Some(ImeMode::English),
+            caps_lock: false,
+            full_width: Some(false),
+            simplified: None,
+            shuangpin: Some(true),
+        };
+        let line = indicator_line(state);
+        let labels = line
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>();
+        assert_eq!(labels, ["[", "英", " ", "··", " ", "半", " ", "双", "]"]);
+        assert_eq!(line.width(), 13);
     }
 }

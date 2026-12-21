@@ -5,7 +5,7 @@ param(
     [string]$ExpectedBranch,
     [string]$BaseTag,
     [string]$ForbiddenRef = "",
-    [string]$FeatureName = "elevatedutf8-bashguard-vimime",
+    [string]$FeatureName = "elevatedutf8-bashguard-vimime-imestatus",
     [int]$BuildNumber = 1,
     [string]$PackageVersion,
     [string]$CliPackageVersion,
@@ -353,6 +353,8 @@ Local patches:
   Replace modes while preserving selection-mode restoration.
 - Show Vim Insert, Normal, Replace, and pending second-Esc state directly in
   the composer frame.
+- Show the bracketed four-slot input-method state strip below the composer,
+  with fixed-width unknown placeholders and automatic disconnect reset.
 - Show local conversation openers in the Agents overview and filter that
   overview to the current project or all projects.
 - Preserve the existing stable $UpstreamVersion Vim/IME, UTF-16, and migration fixes.

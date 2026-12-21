@@ -37,7 +37,7 @@ If a merge conflict is reported, resolve the listed files, stage them, and rerun
 Every package must carry a feature name or qqz build suffix, for example:
 
 ```text
-<version>-stable.<base-commit>.elevatedutf8-bashguard-vimime.qqz.<build>
+<version>-stable.<base-commit>.elevatedutf8-bashguard-vimime-imestatus.qqz.<build>
 ```
 
 The distributable ZIP uses a shorter filename:

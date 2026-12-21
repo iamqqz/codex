@@ -13,6 +13,7 @@ struct ComposerRows {
     input: u16,
     above_input: u16,
     thumbnails: u16,
+    ime_status: u16,
     footer: FooterRows,
 }
 
@@ -110,13 +111,26 @@ impl ChatComposer {
         let ComposerRows {
             above_input,
             thumbnails: thumbnail_height,
+            ime_status: ime_status_height,
             footer,
             ..
         } = self.composer_rows(area.width, area.height, options);
         let status = footer.status_area(area);
+        let original_area = area;
+        let ime_status_height = ime_status_height.min(
+            original_area
+                .height
+                .saturating_sub(status.height.saturating_add(footer.hints).saturating_add(3)),
+        );
+        let ime_status = Rect {
+            x: original_area.x,
+            y: status.y.saturating_sub(ime_status_height),
+            width: original_area.width,
+            height: ime_status_height,
+        };
         let footer_hint_height = footer.hints;
         let area = Rect {
-            height: area.height - status.height,
+            height: area.height - status.height - ime_status_height,
             ..area
         };
         let voice_rows = self
@@ -151,7 +165,10 @@ impl ChatComposer {
             .areas(area);
             (composer, popup, popup)
         };
-        footer_rect.y = footer_rect.y.saturating_add(status.height);
+        footer_rect.y = footer_rect
+            .y
+            .saturating_add(status.height)
+            .saturating_add(ime_status_height);
         // Keep the draft visible when clipped.
         let voice_rows = voice_rows * u16::from(composer_rect.height >= voice_rows + 3);
         let mut textarea_rect = composer_rect.inset(Insets::tlbr(
@@ -191,6 +208,7 @@ impl ChatComposer {
         ComposerLayout {
             thumbnails,
             status,
+            ime_status,
             composer: composer_rect,
             remote_images: remote_images_rect,
             textarea: textarea_rect,
@@ -250,6 +268,7 @@ impl ChatComposer {
             rows.input,
             rows.above_input,
             rows.thumbnails,
+            rows.ime_status,
             rows.footer.height(),
         ]
         .into_iter()
@@ -283,6 +302,13 @@ impl ChatComposer {
         ]
         .into_iter()
         .fold(0, u16::saturating_add);
+        let ime_status = u16::from(
+            self.frame_requester.is_some()
+                && self.ime_status_enabled()
+                && !options.unfocused
+                && self.draft.input_enabled
+                && width >= 13,
+        );
         let above_input = if self.shortcuts_above_composer(options) {
             footer_height(&self.hint_footer_props(), width)
         } else if options.command_popup_placement == CommandPopupPlacement::AboveComposer {
@@ -302,8 +328,8 @@ impl ChatComposer {
             );
         // The draft can scroll when another interaction owns the bottom row.
         let mut available = height
-            .saturating_sub(input_height)
-            .max(u16::from(editing_hint && height > 3));
+            .saturating_sub(input_height.saturating_add(ime_status))
+            .max(u16::from(editing_hint && height > 3 + ime_status));
         // Use the frame's budget so measurement and painting choose the same cap.
         let workspace_height = options
             .separate_status_line
@@ -340,18 +366,11 @@ impl ChatComposer {
         {
             footer.wanted_hints = 1;
         }
-        // Keep one hint row below the input for the IME status blocks whenever
-        // the composer is focused and a daemon snapshot is available.
-        if !options.unfocused
-            && self.draft.input_enabled
-            && crate::ime_status::snapshot().is_some()
-        {
-            footer.wanted_hints = footer.wanted_hints.max(1);
-        }
         ComposerRows {
             input: input_height,
             above_input,
             thumbnails,
+            ime_status,
             footer: footer.allocate(available, wanted_status),
         }
     }
