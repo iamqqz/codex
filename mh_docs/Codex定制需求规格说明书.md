@@ -6,7 +6,7 @@
 | 适用范围 | `custom/stable-*` 分支、定制发布脚本及随仓库维护的运维工具 |
 | 维护目录 | `mh_docs/`。该目录保存项目自行维护的需求与设计文档；上游 `docs/` 属于官方文档，不作为定制需求的权威来源 |
 | 当前状态 | 生效 |
-| 已核对基线 | 官方 `rust-v0.179.0`；`codex-qqz-0.179.0-qqz3-20261220.zip`（SHA-256 `74B56CECD1C5F837A841B3FED6710402F5C10945EB67B4E9A1FA24F77C02320D`），源码提交 `411eba3938` |
+| 已核对基线 | 官方 `rust-v0.179.0`；`codex-qqz-0.179.0-qqz4-20261221.zip`（SHA-256 `47C1E59E6ACEB097470AAA5B4809ABAF29BB82F861DE7B73CFF5B8E3C70092D4`），源码提交 `bd5bd62474` |
 | 后续基线 | 0.180 及更高版本只有在完成移植、回归验证和包内验收后，才可标为“已核对” |
 | 最后核对日期 | 2026-12-21 |
 
@@ -408,9 +408,9 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | `QINT-UPDATE-001` | 否 | 适配移植 | `codex-rs/tui/src/update_prompt.rs` | 默认跳过更新 1/1 通过 | 只有明确选择更新才执行安装 |
 | `QINT-SESSION-001` | 否 | 适配移植 | `codex-rs/app-server/src/session_open.rs`、`codex-rs/tui/src/app/agent_center/` | 文件锁与占用者 3/3、总览显示 1/1 通过 | 协议稳定与 experimental 导出均已重生成 |
 | `QINT-AGENTS-001` | 否 | 适配移植 | `codex-rs/tui/src/app/agents_overview_view.rs`、`codex-rs/tui/src/app/agent_center/` | 当前项目过滤 1/1 通过 | 保留分组与计数一致性 |
-| `QINT-IME-001` | 否 | 新增 | `codex-rs/tui/src/ime_status.rs`、`codex-rs/tui/src/bottom_pane/chat_composer.rs`、`codex-rs/tui/src/bottom_pane/chat_composer/composer_layout.rs` | `cargo test --locked --release -p codex-tui ime_status --lib` 5/5 通过；qqz3 包已发布 codexp 预览至 P15/wkwj/wkpc 三机并验证版本输出 | 实机 UI 色块随输入法状态变化待机主目测验收 |
-| `QINT-RELEASE-001` | 否 | 适配移植 | `scripts/build-codex-stable-release.ps1`、`scripts/update-codex-stable.ps1` | 包版本、二进制版本、哈希与源码提交一致；ZIP SHA-256 为 `545DE3817C3F1B1AB8F884B94404DFC9B00EB8D3B18865CF85516E1580D95692` | 包内本地修改清单已覆盖本表全部随包功能 |
-| `QINT-RELEASE-002` | 否 | 适配移植 | `scripts/publish-codex-preview.ps1`、`scripts/update-codex-stable.ps1` | 本地与 wkpc 的 `codexp` 均为 0.179 定制版；两边新终端的裸 `codex` 均保持正式 0.177.4 | ZIP 与 provenance 已上传百度网盘 `/apps/HalvyetHub/codex_qqz` 并回读大小一致 |
+| `QINT-IME-001` | 否 | 新增 | `codex-rs/tui/src/ime_status.rs`、`codex-rs/tui/src/bottom_pane/chat_composer.rs`、`codex-rs/tui/src/bottom_pane/chat_composer/composer_layout.rs` | `cargo test --locked -p codex-tui --lib ime_status` 9/9 通过；`cargo check --locked -p codex-tui -p codex-cli` 通过；qqz4 包已发布本地与 wkpc 的 `codexp` 预览并验证版本输出 | 实机四维状态切换与断线占位待法桥更新后目测验收 |
+| `QINT-RELEASE-001` | 否 | 适配移植 | `scripts/build-codex-stable-release.ps1`、`scripts/update-codex-stable.ps1` | 包版本、二进制版本、哈希与源码提交一致；ZIP SHA-256 为 `47C1E59E6ACEB097470AAA5B4809ABAF29BB82F861DE7B73CFF5B8E3C70092D4` | 包内本地修改清单已覆盖本表全部随包功能 |
+| `QINT-RELEASE-002` | 否 | 适配移植 | `scripts/publish-codex-preview.ps1`、`scripts/update-codex-stable.ps1` | 本地与 wkpc 的 `codexp` 均为 qqz4；两边新终端环境的非预览 `codex` 均保持 0.177.4（qqz2） | ZIP 与 provenance 已上传百度网盘 `/apps/HalvyetHub/codex_qqz` 并回读大小一致 |
 | `QINT-FLEET-001` | 否 | 适配移植 | `mh_tools/codex-fleet/` | 既有工具与脚本完整保留；本轮未改服务配置 | 不属于 Codex ZIP |
 
 ## 7. 维护规则
@@ -433,3 +433,4 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | 2026-12-20 | 新增 QINT-IME-001：输入框下方输入法四维状态色块，对接法桥 STATE 协议；代码与需求条目同批提交，待 wkwj 编译调测 |
 | 2026-12-20 | 文档更名：`Codex定制功能设计意图.md` → `Codex定制需求规格说明书.md`，对齐软件工程标准文档名（SRS）；QINT 编号作为稳定标识保持不变 |
 | 2026-12-21 | QINT-IME-001 通过 wkwj 编译调测（5/5）；打包 `codex-qqz-0.179.0-qqz3-20261220.zip`（功能标识 `elevatedutf8-bashguard-vimime-imestatus`），三机发布 codexp 预览并验证版本 |
+| 2026-12-21 | QINT-IME-001 按最终设计改为始终启用、独立状态行、固定两列状态位与断线占位；IME 专项 9/9 通过；打包 `codex-qqz-0.179.0-qqz4-20261221.zip`（SHA-256 `47C1E59E6ACEB097470AAA5B4809ABAF29BB82F861DE7B73CFF5B8E3C70092D4`），发布本地与 wkpc 预览并上传网盘 |
