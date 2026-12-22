@@ -65,6 +65,24 @@ function Get-Sha256 {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToUpperInvariant()
 }
 
+function Remove-StaleReleaseTemp {
+    param(
+        [Parameter(Mandatory)]
+        [string]$TempRoot,
+        [TimeSpan]$MinimumAge = (New-TimeSpan -Hours 12)
+    )
+
+    if (-not (Test-Path -LiteralPath $TempRoot -PathType Container)) {
+        return
+    }
+    $cutoff = [DateTime]::UtcNow - $MinimumAge
+    Get-ChildItem -LiteralPath $TempRoot -Force | Where-Object {
+        $_.Name -match '^(cargo-metadata|release-build)-' -and $_.LastWriteTimeUtc -lt $cutoff
+    } | ForEach-Object {
+        Remove-Item -LiteralPath $_.FullName -Recurse -Force
+    }
+}
+
 function Test-GitAncestor {
     param(
         [string]$Ancestor,
@@ -98,7 +116,7 @@ if ($workspaceVersion -ne $UpstreamVersion) {
     throw "Workspace version is '$workspaceVersion', expected upstream version '$UpstreamVersion'."
 }
 if ([string]::IsNullOrWhiteSpace($ExpectedBranch)) {
-    $ExpectedBranch = "custom/stable-$UpstreamVersion"
+    $ExpectedBranch = "custom/main"
 }
 if ([string]::IsNullOrWhiteSpace($BaseTag)) {
     $BaseTag = "rust-v$UpstreamVersion"
@@ -117,9 +135,6 @@ if ([string]::IsNullOrWhiteSpace($RustcExe)) {
 }
 if ([string]::IsNullOrWhiteSpace($CargoHome)) {
     $CargoHome = Join-Path $RepoRoot "codex-rs\target-cargo-home"
-}
-if ([string]::IsNullOrWhiteSpace($TargetDir)) {
-    $TargetDir = Join-Path $CargoHome "stable-release-target"
 }
 
 $baseCommitForName = Invoke-GitScalar -Arguments @("rev-parse", "--short=8", "$BaseTag^{}")
@@ -219,105 +234,116 @@ if ((Get-Sha256 -Path $BasePackage) -ne $ExpectedBaseHash) {
     throw "Base package hash mismatch."
 }
 
+$outputDirectory = Split-Path -Parent $OutputPackage
+New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
+$finalProvenance = "$OutputPackage.provenance.json"
+$tempRoot = Join-Path $RepoRoot "dist\ops\temp"
+New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
+Remove-StaleReleaseTemp -TempRoot $tempRoot
+$runRoot = Join-Path $tempRoot ("release-build-" + $PID + "-" + [guid]::NewGuid().ToString("N"))
+$buildTemp = Join-Path $runRoot "tmp"
+$workRoot = Join-Path $runRoot "package"
+$stagedPackage = Join-Path $runRoot "package.zip"
+$stagedProvenance = Join-Path $runRoot "package.zip.provenance.json"
+
 $oldRustc = $env:RUSTC
 $oldCargoHome = $env:CARGO_HOME
 $oldTmp = $env:TMP
 $oldTemp = $env:TEMP
-$buildTemp = Join-Path $RepoRoot "dist\ops\temp"
-New-Item -ItemType Directory -Force -Path $buildTemp | Out-Null
+$outputCreated = $false
 try {
-    $env:RUSTC = $RustcExe
-    $env:CARGO_HOME = $CargoHome
-    $env:CARGO_NET_GIT_FETCH_WITH_CLI = "true"
-    $env:TMP = $buildTemp
-    $env:TEMP = $buildTemp
-    $cargoArguments = @(
-        "build",
-        "--locked",
-        "--profile", $Profile,
-        "-p", "codex-cli",
-        "-p", "codex-exec-server-cli",
-        "--target-dir", $TargetDir
-    )
-    if ($Offline) {
-        $cargoArguments = @("build", "--locked", "--offline", "--profile", $Profile, "-p", "codex-cli", "-p", "codex-exec-server-cli", "--target-dir", $TargetDir)
+    New-Item -ItemType Directory -Force -Path $buildTemp, $workRoot | Out-Null
+    if ([string]::IsNullOrWhiteSpace($TargetDir)) {
+        $TargetDir = Join-Path $runRoot "target"
     }
-
-    Write-Step "Building stable source with Cargo profile '$Profile'"
-    Push-Location (Join-Path $RepoRoot "codex-rs")
     try {
-        & $CargoExe @cargoArguments
-        if ($LASTEXITCODE -ne 0) {
-            throw "cargo build failed with exit code $LASTEXITCODE."
+        $env:RUSTC = $RustcExe
+        $env:CARGO_HOME = $CargoHome
+        $env:CARGO_NET_GIT_FETCH_WITH_CLI = "true"
+        $env:TMP = $buildTemp
+        $env:TEMP = $buildTemp
+        $cargoArguments = @(
+            "build",
+            "--locked",
+            "--profile", $Profile,
+            "-p", "codex-cli",
+            "-p", "codex-exec-server-cli",
+            "--target-dir", $TargetDir
+        )
+        if ($Offline) {
+            $cargoArguments = @("build", "--locked", "--offline", "--profile", $Profile, "-p", "codex-cli", "-p", "codex-exec-server-cli", "--target-dir", $TargetDir)
+        }
+
+        Write-Step "Building stable source with Cargo profile '$Profile'"
+        Push-Location (Join-Path $RepoRoot "codex-rs")
+        try {
+            & $CargoExe @cargoArguments
+            if ($LASTEXITCODE -ne 0) {
+                throw "cargo build failed with exit code $LASTEXITCODE."
+            }
+        } finally {
+            Pop-Location
         }
     } finally {
-        Pop-Location
+        $env:RUSTC = $oldRustc
+        $env:CARGO_HOME = $oldCargoHome
+        $env:TMP = $oldTmp
+        $env:TEMP = $oldTemp
     }
-} finally {
-    $env:RUSTC = $oldRustc
-    $env:CARGO_HOME = $oldCargoHome
-    $env:TMP = $oldTmp
-    $env:TEMP = $oldTemp
-}
 
-$builtCodex = Join-Path $TargetDir "$Profile\codex.exe"
-$builtExecServer = Join-Path $TargetDir "$Profile\codex-exec-server.exe"
-foreach ($path in @($builtCodex, $builtExecServer)) {
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        throw "Cargo did not produce expected binary: $path"
+    $builtCodex = Join-Path $TargetDir "$Profile\codex.exe"
+    $builtExecServer = Join-Path $TargetDir "$Profile\codex-exec-server.exe"
+    foreach ($path in @($builtCodex, $builtExecServer)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Cargo did not produce expected binary: $path"
+        }
     }
-}
 
-$postBuildCommit = Invoke-GitScalar -Arguments @("rev-parse", "HEAD")
-$postBuildWorkingTree = @(Invoke-Git -Arguments @("status", "--porcelain", "--untracked-files=all"))
-if ($postBuildCommit -ne $sourceCommit -or $postBuildWorkingTree.Count -ne 0) {
-    throw "Stable release build refused: source changed while Cargo was running."
-}
+    $postBuildCommit = Invoke-GitScalar -Arguments @("rev-parse", "HEAD")
+    $postBuildWorkingTree = @(Invoke-Git -Arguments @("status", "--porcelain", "--untracked-files=all"))
+    if ($postBuildCommit -ne $sourceCommit -or $postBuildWorkingTree.Count -ne 0) {
+        throw "Stable release build refused: source changed while Cargo was running."
+    }
 
-$codexHash = Get-Sha256 -Path $builtCodex
-$execServerHash = Get-Sha256 -Path $builtExecServer
-$builtAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    $codexHash = Get-Sha256 -Path $builtCodex
+    $execServerHash = Get-Sha256 -Path $builtExecServer
+    $builtAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 
-$outputDirectory = Split-Path -Parent $OutputPackage
-$workRoot = Join-Path $outputDirectory (".stable-release-" + $PID + "-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
-New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
-New-Item -ItemType Directory -Path $workRoot | Out-Null
+    Write-Step "Assembling package"
+    tar.exe -xf $BasePackage -C $workRoot
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to extract base package."
+    }
 
-Write-Step "Assembling package"
-tar.exe -xf $BasePackage -C $workRoot
-if ($LASTEXITCODE -ne 0) {
-    throw "Failed to extract base package."
-}
+    Copy-Item -LiteralPath $builtCodex -Destination (Join-Path $workRoot "bin\codex.exe") -Force
+    Copy-Item -LiteralPath $builtExecServer -Destination (Join-Path $workRoot "bin\codex-exec-server.exe") -Force
+    if ((Get-Sha256 -Path (Join-Path $workRoot "bin\codex.exe")) -ne $codexHash) {
+        throw "Staged codex.exe hash mismatch."
+    }
+    if ((Get-Sha256 -Path (Join-Path $workRoot "bin\codex-exec-server.exe")) -ne $execServerHash) {
+        throw "Staged codex-exec-server.exe hash mismatch."
+    }
 
-Copy-Item -LiteralPath $builtCodex -Destination (Join-Path $workRoot "bin\codex.exe") -Force
-Copy-Item -LiteralPath $builtExecServer -Destination (Join-Path $workRoot "bin\codex-exec-server.exe") -Force
-if ((Get-Sha256 -Path (Join-Path $workRoot "bin\codex.exe")) -ne $codexHash) {
-    throw "Staged codex.exe hash mismatch."
-}
-if ((Get-Sha256 -Path (Join-Path $workRoot "bin\codex-exec-server.exe")) -ne $execServerHash) {
-    throw "Staged codex-exec-server.exe hash mismatch."
-}
+    $packageJsonPath = Join-Path $workRoot "codex-package.json"
+    $packageJson = Get-Content -Raw -LiteralPath $packageJsonPath | ConvertFrom-Json
+    $packageJson.version = $PackageVersion
+    $packageJson |
+        ConvertTo-Json -Depth 5 |
+        Set-Content -LiteralPath $packageJsonPath -Encoding UTF8
+    $stagedPackageVersion = (Get-Content -Raw -LiteralPath $packageJsonPath | ConvertFrom-Json).version
+    if ($stagedPackageVersion -ne $PackageVersion) {
+        throw "Staged package version mismatch: $stagedPackageVersion"
+    }
 
-$packageJsonPath = Join-Path $workRoot "codex-package.json"
-$packageJson = Get-Content -Raw -LiteralPath $packageJsonPath | ConvertFrom-Json
-$packageJson.version = $PackageVersion
-$packageJson |
-    ConvertTo-Json -Depth 5 |
-    Set-Content -LiteralPath $packageJsonPath -Encoding UTF8
-$stagedPackageVersion = (Get-Content -Raw -LiteralPath $packageJsonPath | ConvertFrom-Json).version
-if ($stagedPackageVersion -ne $PackageVersion) {
-    throw "Staged package version mismatch: $stagedPackageVersion"
-}
+    $provenance["builtAtUtc"] = $builtAt
+    $provenance["codexSha256"] = $codexHash
+    $provenance["execServerSha256"] = $execServerHash
+    $provenance["packageSha256"] = $null
+    $provenance |
+        ConvertTo-Json -Depth 4 |
+        Set-Content -LiteralPath (Join-Path $workRoot "BUILD_PROVENANCE.json") -Encoding UTF8
 
-$provenance["builtAtUtc"] = $builtAt
-$provenance["codexSha256"] = $codexHash
-$provenance["execServerSha256"] = $execServerHash
-$provenance["packageSha256"] = $null
-$provenance |
-    ConvertTo-Json -Depth 4 |
-    Set-Content -LiteralPath (Join-Path $workRoot "BUILD_PROVENANCE.json") -Encoding UTF8
-
-$buildInfo = @"
+    $buildInfo = @"
 Codex qqz stable release
 ========================
 
@@ -362,41 +388,60 @@ Local patches:
 - Preserve the existing stable $UpstreamVersion Vim/IME, UTF-16, and migration fixes.
 - Keep update checks non-blocking by selecting `Skip` by default.
 "@
-Set-Content -LiteralPath (Join-Path $workRoot "BUILD_INFO.txt") -Value $buildInfo -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $workRoot "BUILD_INFO.txt") -Value $buildInfo -Encoding UTF8
 
-Write-Step "Creating release archive"
-Compress-Archive -Path (Join-Path $workRoot "*") -DestinationPath $OutputPackage -CompressionLevel Optimal
+    Write-Step "Creating release archive"
+    Compress-Archive -Path (Join-Path $workRoot "*") -DestinationPath $stagedPackage -CompressionLevel Optimal
 
-$archiveEntries = @(tar.exe -tf $OutputPackage)
-foreach ($required in @(
-    "bin/codex.exe",
-    "bin/codex-exec-server.exe",
-    "codex-resources/codex-command-runner.exe",
-    "codex-package.json",
-    "BUILD_INFO.txt",
-    "BUILD_PROVENANCE.json"
-)) {
-    if ($archiveEntries -notcontains $required) {
-        throw "Release archive is missing $required."
+    $archiveEntries = @(tar.exe -tf $stagedPackage)
+    foreach ($required in @(
+        "bin/codex.exe",
+        "bin/codex-exec-server.exe",
+        "codex-resources/codex-command-runner.exe",
+        "codex-package.json",
+        "BUILD_INFO.txt",
+        "BUILD_PROVENANCE.json"
+    )) {
+        if ($archiveEntries -notcontains $required) {
+            throw "Release archive is missing $required."
+        }
+    }
+
+    $codexVersion = (& (Join-Path $workRoot "bin\codex.exe") --version | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $codexVersion -ne "codex-cli $CliPackageVersion") {
+        throw "codex.exe version check failed: expected 'codex-cli $CliPackageVersion', got '$codexVersion'."
+    }
+    & (Join-Path $workRoot "bin\codex-exec-server.exe") --version
+    if ($LASTEXITCODE -ne 0) {
+        throw "codex-exec-server.exe version check failed."
+    }
+
+    $packageHash = Get-Sha256 -Path $stagedPackage
+    $provenance["packageSha256"] = $packageHash
+    $provenance |
+        ConvertTo-Json -Depth 4 |
+        Set-Content -LiteralPath $stagedProvenance -Encoding UTF8
+
+    Move-Item -LiteralPath $stagedPackage -Destination $OutputPackage
+    $outputCreated = $true
+    Move-Item -LiteralPath $stagedProvenance -Destination $finalProvenance
+
+    Write-Step "Package: $OutputPackage"
+    Write-Step "Size: $((Get-Item -LiteralPath $OutputPackage).Length)"
+    Write-Step "SHA-256: $packageHash"
+    Write-Step "Source commit: $sourceCommit"
+} catch {
+    if ($outputCreated) {
+        if (Test-Path -LiteralPath $finalProvenance) {
+            Remove-Item -LiteralPath $finalProvenance -Force
+        }
+        if (Test-Path -LiteralPath $OutputPackage) {
+            Remove-Item -LiteralPath $OutputPackage -Force
+        }
+    }
+    throw
+} finally {
+    if (Test-Path -LiteralPath $runRoot) {
+        Remove-Item -LiteralPath $runRoot -Recurse -Force
     }
 }
-
-$codexVersion = (& (Join-Path $workRoot "bin\codex.exe") --version | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or $codexVersion -ne "codex-cli $CliPackageVersion") {
-    throw "codex.exe version check failed: expected 'codex-cli $CliPackageVersion', got '$codexVersion'."
-}
-& (Join-Path $workRoot "bin\codex-exec-server.exe") --version
-if ($LASTEXITCODE -ne 0) {
-    throw "codex-exec-server.exe version check failed."
-}
-
-$packageHash = Get-Sha256 -Path $OutputPackage
-$provenance["packageSha256"] = $packageHash
-$provenance |
-    ConvertTo-Json -Depth 4 |
-    Set-Content -LiteralPath "$OutputPackage.provenance.json" -Encoding UTF8
-
-Write-Step "Package: $OutputPackage"
-Write-Step "Size: $((Get-Item -LiteralPath $OutputPackage).Length)"
-Write-Step "SHA-256: $packageHash"
-Write-Step "Source commit: $sourceCommit"

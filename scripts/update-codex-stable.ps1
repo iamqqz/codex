@@ -35,7 +35,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $distRoot = Join-Path $repoRoot "dist"
 $opsRoot = Join-Path $distRoot "ops"
 $statePath = Join-Path $opsRoot "update-stable-$Version.state.json"
-$branchName = "custom/stable-$Version"
+$branchName = "custom/main"
 $tagName = "rust-v$Version"
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 
@@ -44,6 +44,24 @@ New-Item -ItemType Directory -Force -Path $distRoot, $opsRoot | Out-Null
 function Write-Step {
     param([string]$Message)
     Write-Host "==> $Message"
+}
+
+function Remove-StaleReleaseTemp {
+    param(
+        [Parameter(Mandatory)]
+        [string]$TempRoot,
+        [TimeSpan]$MinimumAge = (New-TimeSpan -Hours 12)
+    )
+
+    if (-not (Test-Path -LiteralPath $TempRoot -PathType Container)) {
+        return
+    }
+    $cutoff = [DateTime]::UtcNow - $MinimumAge
+    Get-ChildItem -LiteralPath $TempRoot -Force | Where-Object {
+        $_.Name -match '^(cargo-metadata|release-build)-' -and $_.LastWriteTimeUtc -lt $cutoff
+    } | ForEach-Object {
+        Remove-Item -LiteralPath $_.FullName -Recurse -Force
+    }
 }
 
 function Invoke-Git {
@@ -169,7 +187,10 @@ function Update-CargoLock {
     $oldCargoHome = $env:CARGO_HOME
     $oldTmp = $env:TMP
     $oldTemp = $env:TEMP
-    $buildTemp = Join-Path $repoRoot "dist\ops\temp"
+    $buildTempRoot = Join-Path $repoRoot "dist\ops\temp"
+    New-Item -ItemType Directory -Force -Path $buildTempRoot | Out-Null
+    Remove-StaleReleaseTemp -TempRoot $buildTempRoot
+    $buildTemp = Join-Path $buildTempRoot ("cargo-metadata-" + $PID + "-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Force -Path $buildTemp | Out-Null
     try {
         $env:RUSTC = $rustcExe
@@ -195,6 +216,9 @@ function Update-CargoLock {
         $env:CARGO_HOME = $oldCargoHome
         $env:TMP = $oldTmp
         $env:TEMP = $oldTemp
+        if (Test-Path -LiteralPath $buildTemp) {
+            Remove-Item -LiteralPath $buildTemp -Recurse -Force
+        }
     }
 }
 
@@ -417,6 +441,21 @@ try {
 
     Assert-CleanWorktree
     Write-Step "Preparing custom version metadata"
+    $workspaceManifest = Join-Path $repoRoot "codex-rs\Cargo.toml"
+    $currentWorkspaceVersion = [regex]::Match(
+        (Get-Content -Raw -LiteralPath $workspaceManifest),
+        '(?m)^\[workspace\.package\]\s+version\s*=\s*"([^"]+)"'
+    ).Groups[1].Value
+    if ([string]::IsNullOrWhiteSpace($currentWorkspaceVersion)) {
+        throw "Could not read the current workspace version from $workspaceManifest."
+    }
+    if ($currentWorkspaceVersion -ne $Version) {
+        Write-Step "Clearing build caches from the previous upstream version"
+        & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot "clean-codex-build-caches.ps1")
+        if ($LASTEXITCODE -ne 0) {
+            throw "Build-cache cleanup failed with exit code $LASTEXITCODE."
+        }
+    }
     Set-WorkspaceVersion
     Set-CliVersion
     Update-CargoLock

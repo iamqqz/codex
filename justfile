@@ -54,6 +54,12 @@ fmt:
 fmt-check:
     @{{ python }} ../scripts/format.py --check
 
+# Remove disposable Rust build caches while preserving toolchain, dependencies, and releases.
+[no-cd]
+[windows]
+clean-build-caches:
+    pwsh -NoProfile -File {{ justfile_directory() }}/scripts/clean-codex-build-caches.ps1
+
 fix *args:
     cargo clippy --fix --tests --allow-dirty {args}
 

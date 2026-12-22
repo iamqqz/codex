@@ -1,12 +1,14 @@
 # Stable Release Maintenance
 
-Distributable stable packages must be built from `custom/stable-<version>` only. Do not build a
-stable package from `main`, `custom/integration`, a detached checkout, or an uncommitted worktree.
+Distributable stable packages must be built from the long-lived `custom/main` branch only. Do not
+build a stable package from `main`, `custom/integration`, a detached checkout, or an uncommitted
+worktree.
 
 `scripts/update-codex-stable.ps1` is the normal release entry point. It:
 
 - Fetches `rust-v<version>` from the configured upstream remote.
-- Creates or switches to `custom/stable-<version>` and performs a `--no-ff` merge.
+- Switches to the long-lived `custom/main` branch and performs a `--no-ff` merge with the official
+  stable tag.
 - Stops with exit code 2 when conflicts need manual resolution and resumes with `-Resume`.
 - Updates the workspace and CLI versions, refreshes `Cargo.lock`, and commits only release metadata.
 - Builds from a verified official Windows x64 package and publishes a local preview named
@@ -28,7 +30,7 @@ If a merge conflict is reported, resolve the listed files, stage them, and rerun
 
 `scripts/build-codex-stable-release.ps1` enforces the release gate and refuses to continue unless:
 
-- The current branch is `custom/stable-<workspace version>`.
+- The current branch is `custom/main`.
 - The worktree is clean.
 - `HEAD` descends from `rust-v<workspace version>`.
 - `origin/custom/integration` is not an ancestor of `HEAD`.
@@ -73,6 +75,31 @@ Build and package:
 
 Packages produced from `custom/integration` are test artifacts only and must never be deployed to
 P15 or wkpc as stable releases.
+
+## Branch and Artifact Lifecycle
+
+`custom/main` is the single long-lived maintenance branch. Custom features are committed or merged
+into it, and each official stable release is merged into the same branch as a versioned
+synchronization point. Version numbers belong in official tags, package provenance, and release
+tags, not in the long-lived branch name.
+
+Release builds must clean up after themselves:
+
+- Cargo build output, temporary files, and package staging stay under a per-run directory in
+  `dist/ops/temp`.
+- A successful or failed release removes that per-run directory in a `finally` block.
+- The default release build does not retain
+  `codex-rs/target-cargo-home/stable-release-target`.
+- Passing an explicit `-TargetDir` to `build-codex-stable-release.ps1` is an opt-in persistent
+  build cache owned by the caller; the default per-run target directory is always removed.
+- Entries left in `dist/ops/temp` by an interrupted process are removed by the next release run
+  after 12 hours.
+- When the workspace version changes, the update flow clears `codex-rs/target/debug`,
+  `codex-rs/target/release`, and the legacy `stable-release-target` directory before rebuilding.
+- `just clean-build-caches` applies the same disposable-output cleanup during ordinary
+  development.
+- Published ZIP files, provenance files, deployment manifests, and the Cargo `git`/`registry`
+  dependency cache are intentional outputs and are not treated as temporary files.
 
 ## Local Preview
 
