@@ -231,8 +231,6 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 
 - `codex-rs/tui/src/ime_status.rs`
 - `codex-rs/tui/src/bottom_pane/chat_composer.rs`
-- `mh_docs/Codex输入法状态条设计说明.md`
-- `mh_docs/法桥输入法状态采集问题说明.md`
 
 ### QINT-EDITOR-001：Windows 外部编辑器的特殊键可用
 
@@ -444,7 +442,7 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | `QINT-UPDATE-001` | 否 | 适配移植 | `codex-rs/tui/src/update_prompt.rs` | 默认跳过更新 1/1 通过 | 只有明确选择更新才执行安装 |
 | `QINT-SESSION-001` | 否 | 适配移植 | `codex-rs/app-server/src/session_open.rs`、`codex-rs/tui/src/app/agent_center/` | 文件锁与占用者 3/3 通过；`@` / `×` 源码已实现并完成聚焦测试 | qqz5 包已包含 `@` / `×` 新标记，待包内目测验收 |
 | `QINT-AGENTS-001` | 否 | 适配移植 | `codex-rs/tui/src/app/agents_overview_view.rs`、`codex-rs/tui/src/app/agent_center/` | 当前项目过滤 1/1 通过 | 保留分组与计数一致性 |
-| `QINT-IME-001` | 否 | 新增 | `codex-rs/tui/src/ime_status.rs`、`codex-rs/tui/src/bottom_pane/chat_composer.rs` | `cargo check --locked -p codex-tui -p codex-cli` 通过；`cargo test --locked -p codex-tui --lib ime_status` 9/9 通过；整条底边线配色与靠左非颜色标志已实现 | 法桥状态源问题见《法桥输入法状态采集问题说明》；待法桥修复后实机验收，待下次打包 |
+| `QINT-IME-001` | 否 | 新增 | `codex-rs/tui/src/ime_status.rs`、`codex-rs/tui/src/bottom_pane/chat_composer.rs` | `cargo check --locked -p codex-tui -p codex-cli` 通过；`cargo test --locked -p codex-tui --lib ime_status` 9/9 通过；整条底边线配色与靠左非颜色标志已实现 | 法桥状态源问题单独记录在《Codex 0.179 输入法状态条问题与变更记录》；待法桥修复后实机验收，待下次打包 |
 | `QINT-RELEASE-001` | 否 | 适配移植 | `scripts/build-codex-stable-release.ps1`、`scripts/update-codex-stable.ps1` | 包版本、二进制版本、哈希与源码提交一致；ZIP SHA-256 为 `68C2CBB62E07635DE337D95E958CDBD6E1EC076C508D9EF1419D7C27E7B3F709` | 包内本地修改清单已覆盖本表全部随包功能 |
 | `QINT-RELEASE-002` | 否 | 适配移植 | `scripts/publish-codex-preview.ps1`、`scripts/update-codex-stable.ps1` | 本地与 wkpc 的 `codexp` 均为 qqz4；两边新终端环境的非预览 `codex` 均保持 0.177.4（qqz2） | ZIP 与 provenance 已上传百度网盘 `/apps/HalvyetHub/codex_qqz` 并回读大小一致 |
 | `QINT-FLEET-001` | 否 | 适配移植 | `mh_tools/codex-fleet/` | 既有工具与脚本完整保留；本轮未改服务配置 | 不属于 Codex ZIP |
@@ -471,4 +469,4 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | 2026-12-21 | QINT-IME-001 通过 wkwj 编译调测（5/5）；打包 `codex-qqz-0.179.0-qqz3-20261220.zip`（功能标识 `elevatedutf8-bashguard-vimime-imestatus`），三机发布 codexp 预览并验证版本 |
 | 2026-12-21 | QINT-IME-001 按最终设计改为始终启用、独立状态行、固定两列状态位与断线占位；IME 专项 9/9 通过；打包 `codex-qqz-0.179.0-qqz4-20261221.zip`（SHA-256 `47C1E59E6ACEB097470AAA5B4809ABAF29BB82F861DE7B73CFF5B8E3C70092D4`），发布本地与 wkpc 预览并上传网盘 |
 | 2026-12-21 | QINT-IME-001 调整到输入框底边 1/4 宽度处，显示 `中/英/A`、`半/角`、`。/.` 三格；`script`、`scheme` 保留但不显示；IME 专项 10/10 通过；打包 `codex-qqz-0.179.0-qqz5-20261221.zip`（SHA-256 `68C2CBB62E07635DE337D95E958CDBD6E1EC076C508D9EF1419D7C27E7B3F709`）并发布本地预览 |
-| 2026-12-22 | QINT-IME-001 重做为整条底边线配色表示中/英/A，全半角与中英文标点改为靠左的非颜色字符；新增 `Codex输入法状态条设计说明.md` 和 `法桥输入法状态采集问题说明.md`；IME 专项 9/9 通过，法桥问题仅记录不修改 |
+| 2026-12-22 | QINT-IME-001 重做为整条底边线配色表示中/英/A，全半角与中英文标点改为靠左的非颜色字符；Codex 行为规则并入本需求规格说明书，法桥问题与变更验证集中记录在《Codex 0.179 输入法状态条问题与变更记录》；IME 专项 9/9 通过，法桥仅记录不修改 |
