@@ -379,10 +379,9 @@ Local patches:
   Replace modes while preserving selection-mode restoration.
 - Show Vim Insert, Normal, Replace, and pending second-Esc state directly in
   the composer frame.
-- Show a bracketed input-method state strip (language/Caps Lock, width,
-  punctuation) on the composer's bottom border, starting near one-quarter
-  width from the left, with fixed-width unknown placeholders and automatic
-  disconnect reset.
+- Color the full composer bottom edge for Chinese, English, and Caps Lock, with
+  left-aligned monochrome width and punctuation markers, unknown placeholders,
+  and automatic disconnect reset.
 - Show local conversation openers in the Agents overview and filter that
   overview to the current project or all projects.
 - Preserve the existing stable $UpstreamVersion Vim/IME, UTF-16, and migration fixes.

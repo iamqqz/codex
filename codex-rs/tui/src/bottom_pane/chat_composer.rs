@@ -5095,12 +5095,18 @@ impl ChatComposer {
         } else if options.footer.is_some_and(|footer| footer.is_interactive) {
             buf.set_style(composer_rect, Style::default().dim());
         }
-        self.render_ime_status(composer_rect, buf, options.unfocused);
+        self.render_ime_status(composer_rect, buf, options.unfocused, mode_banner.is_some());
     }
 }
 
 impl ChatComposer {
-    fn render_ime_status(&self, composer_rect: Rect, buf: &mut Buffer, unfocused: bool) {
+    fn render_ime_status(
+        &self,
+        composer_rect: Rect,
+        buf: &mut Buffer,
+        unfocused: bool,
+        has_side_borders: bool,
+    ) {
         if unfocused
             || !self.draft.input_enabled
             || self.frame_requester.is_none()
@@ -5110,17 +5116,12 @@ impl ChatComposer {
             return;
         }
 
-        let line = crate::ime_status::indicator_line(crate::ime_status::snapshot());
-        let width = u16::try_from(line.width()).unwrap_or(u16::MAX);
-        let border_left = composer_rect.x.saturating_add(1);
-        let border_right = composer_rect.right().saturating_sub(1);
-        if border_right.saturating_sub(border_left) < width {
-            return;
-        }
-
-        let quarter_x = composer_rect.x.saturating_add(composer_rect.width / 4);
-        let x = quarter_x.clamp(border_left, border_right.saturating_sub(width));
-        buf.set_line(x, composer_rect.bottom().saturating_sub(1), &line, width);
+        render_ime_status_line(
+            composer_rect,
+            buf,
+            crate::ime_status::snapshot(),
+            has_side_borders,
+        );
     }
 
     fn composer_mode_banner(&self) -> Option<ComposerModeBanner> {
@@ -5182,6 +5183,59 @@ impl ChatComposer {
             composer_rect.width.saturating_sub(2),
         );
     }
+}
+
+fn render_ime_status_line(
+    composer_rect: Rect,
+    buf: &mut Buffer,
+    state: crate::ime_status::ImeState,
+    has_side_borders: bool,
+) {
+    const MARKER_WIDTH: u16 = 2;
+    const MARKER_CLUSTER_WIDTH: u16 = MARKER_WIDTH + 1 + MARKER_WIDTH + 1;
+
+    if composer_rect.height == 0 || composer_rect.width == 0 {
+        return;
+    }
+
+    let side = u16::from(has_side_borders);
+    let left = composer_rect.x.saturating_add(side);
+    let right = composer_rect.right().saturating_sub(side);
+    if right <= left {
+        return;
+    }
+
+    let y = composer_rect.bottom().saturating_sub(1);
+    let line_style = Style::default().fg(crate::ime_status::line_color(state));
+    for x in left..right {
+        let cell = &mut buf[(x, y)];
+        cell.reset();
+        cell.set_symbol("─");
+        cell.set_style(line_style);
+    }
+
+    let marker_x = left.saturating_add(1);
+    if right.saturating_sub(marker_x) < MARKER_CLUSTER_WIDTH {
+        return;
+    }
+
+    for x in marker_x..marker_x.saturating_add(MARKER_CLUSTER_WIDTH) {
+        buf[(x, y)].reset();
+    }
+    buf.set_stringn(
+        marker_x,
+        y,
+        crate::ime_status::width_marker(state.full_width),
+        usize::from(MARKER_WIDTH),
+        Style::default(),
+    );
+    buf.set_stringn(
+        marker_x.saturating_add(MARKER_WIDTH + 1),
+        y,
+        crate::ime_status::punctuation_marker(state.punctuation),
+        usize::from(MARKER_WIDTH),
+        Style::default(),
+    );
 }
 
 #[cfg(test)]
@@ -6883,7 +6937,7 @@ mod tests {
     }
 
     #[test]
-    fn ime_status_sits_on_composer_bottom_border_at_quarter_width() {
+    fn ime_status_line_uses_composer_bottom_border_and_left_markers() {
         use crate::render::renderable::Renderable;
         use crate::tui::FrameRequester;
 
@@ -6914,12 +6968,19 @@ mod tests {
             buffer[(layout.composer.right() - 1, bottom_y)].symbol(),
             "┘"
         );
-        let expected_x = layout.composer.x + layout.composer.width / 4;
-        assert_eq!(row_text(&buffer, expected_x, bottom_y, 10), "[·· ·· ··]");
+        let left = layout.composer.x + 1;
+        assert_eq!(buffer[(left, bottom_y)].symbol(), "─");
         assert_eq!(
-            buffer[(expected_x, bottom_y)].style().fg,
-            Some(Color::DarkGray)
+            buffer[(left, bottom_y)].style().fg,
+            Some(Color::Rgb(0x80, 0x80, 0x80))
         );
+        assert_eq!(buffer[(left + 1, bottom_y)].symbol(), "?");
+        assert_eq!(buffer[(left + 1, bottom_y)].style().fg, Some(Color::Reset));
+        assert_eq!(buffer[(left + 4, bottom_y)].symbol(), "?");
+        assert_eq!(buffer[(left + 7, bottom_y)].symbol(), "─");
+        let row = row_text(&buffer, layout.composer.x, bottom_y, layout.composer.width);
+        assert!(!row.contains('['), "{row}");
+        assert!(!row.contains(']'), "{row}");
 
         let unfocused_options = ComposerRenderOptions {
             unfocused: true,
@@ -6939,7 +7000,7 @@ mod tests {
             unfocused_layout.composer.bottom() - 1,
             unfocused_layout.composer.width,
         );
-        assert!(!row.contains("[·· ·· ··]"), "{row}");
+        assert!(!row.contains('?'), "{row}");
 
         composer.set_input_enabled(/*enabled*/ false, /*placeholder*/ None);
         let disabled_layout = composer.layout_with_options(area, ComposerRenderOptions::default());
@@ -6951,39 +7012,98 @@ mod tests {
             disabled_layout.composer.bottom() - 1,
             disabled_layout.composer.width,
         );
-        assert!(!row.contains("[·· ·· ··]"), "{row}");
+        assert!(!row.contains('?'), "{row}");
         composer.set_input_enabled(/*enabled*/ true, /*placeholder*/ None);
+    }
 
-        let narrow_width = 11;
-        let narrow_height = composer.desired_height(narrow_width);
-        let narrow = Rect::new(/*x*/ 0, /*y*/ 0, narrow_width, narrow_height);
-        let narrow_layout = composer.layout_with_options(narrow, ComposerRenderOptions::default());
-        let mut narrow_buffer = Buffer::empty(narrow);
-        composer.render(narrow, &mut narrow_buffer);
-        let row = row_text(
-            &narrow_buffer,
-            narrow_layout.composer.x,
-            narrow_layout.composer.bottom() - 1,
-            narrow_layout.composer.width,
-        );
-        assert!(!row.contains("[·· ·· ··]"), "{row}");
+    #[test]
+    fn ime_status_line_uses_full_edge_color_and_monochrome_markers() {
+        use crate::ime_status::ImeMode;
+        use crate::ime_status::ImePunctuation;
+        use crate::ime_status::ImeState;
 
-        let minimum_width = 12;
-        let minimum_height = composer.desired_height(minimum_width);
-        let minimum = Rect::new(/*x*/ 0, /*y*/ 0, minimum_width, minimum_height);
-        let minimum_layout =
-            composer.layout_with_options(minimum, ComposerRenderOptions::default());
-        let mut minimum_buffer = Buffer::empty(minimum);
-        composer.render(minimum, &mut minimum_buffer);
-        let bottom_y = minimum_layout.composer.bottom() - 1;
-        assert_eq!(
-            row_text(&minimum_buffer, minimum_layout.composer.x + 1, bottom_y, 10),
-            "[·· ·· ··]"
+        let area = Rect::new(
+            /*x*/ 0, /*y*/ 0, /*width*/ 20, /*height*/ 1,
         );
+        let render_with_corners = |state: ImeState| {
+            let mut buffer = Buffer::empty(area);
+            buffer[(0, 0)].set_symbol("└");
+            buffer[(19, 0)].set_symbol("┘");
+            render_ime_status_line(area, &mut buffer, state, /*has_side_borders*/ true);
+            buffer
+        };
+
+        let chinese = render_with_corners(ImeState {
+            mode: Some(ImeMode::Chinese),
+            caps_lock: false,
+            full_width: Some(false),
+            punctuation: Some(ImePunctuation::Chinese),
+        });
+        assert_eq!(chinese[(0, 0)].symbol(), "└");
+        assert_eq!(chinese[(19, 0)].symbol(), "┘");
+        assert_eq!(chinese[(1, 0)].symbol(), "─");
         assert_eq!(
-            minimum_buffer[(minimum_layout.composer.right() - 1, bottom_y)].symbol(),
-            "┘"
+            chinese[(1, 0)].style().fg,
+            Some(Color::Rgb(0xFF, 0x78, 0x00))
         );
+        assert_eq!(chinese[(2, 0)].symbol(), "半");
+        assert_eq!(chinese[(5, 0)].symbol(), "。");
+        assert_eq!(chinese[(2, 0)].style().fg, Some(Color::Reset));
+        assert_eq!(chinese[(2, 0)].style().bg, Some(Color::Reset));
+        assert_eq!(chinese[(8, 0)].symbol(), "─");
+        assert_eq!(
+            chinese[(8, 0)].style().fg,
+            Some(Color::Rgb(0xFF, 0x78, 0x00))
+        );
+
+        let caps = render_with_corners(ImeState {
+            mode: Some(ImeMode::Chinese),
+            caps_lock: true,
+            full_width: Some(true),
+            punctuation: Some(ImePunctuation::English),
+        });
+        assert_eq!(caps[(1, 0)].style().fg, Some(Color::Rgb(0x5A, 0x96, 0xDC)));
+        assert_eq!(caps[(2, 0)].symbol(), "全");
+        assert_eq!(caps[(5, 0)].symbol(), ".");
+
+        let unknown = render_with_corners(ImeState::default());
+        assert_eq!(
+            unknown[(1, 0)].style().fg,
+            Some(Color::Rgb(0x80, 0x80, 0x80))
+        );
+        assert_eq!(unknown[(2, 0)].symbol(), "?");
+        assert_eq!(unknown[(5, 0)].symbol(), "?");
+    }
+
+    #[test]
+    fn ime_status_line_keeps_color_and_drops_markers_when_narrow() {
+        use crate::ime_status::ImeMode;
+        use crate::ime_status::ImeState;
+
+        let area = Rect::new(
+            /*x*/ 0, /*y*/ 0, /*width*/ 8, /*height*/ 1,
+        );
+        let mut buffer = Buffer::empty(area);
+        buffer[(0, 0)].set_symbol("└");
+        buffer[(7, 0)].set_symbol("┘");
+        render_ime_status_line(
+            area,
+            &mut buffer,
+            ImeState {
+                mode: Some(ImeMode::English),
+                ..Default::default()
+            },
+            /*has_side_borders*/ true,
+        );
+        assert_eq!(buffer[(0, 0)].symbol(), "└");
+        assert_eq!(buffer[(7, 0)].symbol(), "┘");
+        for x in 1..7 {
+            assert_eq!(buffer[(x, 0)].symbol(), "─");
+            assert_eq!(
+                buffer[(x, 0)].style().fg,
+                Some(Color::Rgb(0x00, 0x78, 0xFF))
+            );
+        }
     }
 
     #[test]

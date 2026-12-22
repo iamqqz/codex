@@ -4,8 +4,8 @@
 //!
 //! Subscribes to the daemon's line protocol and keeps the latest IME state
 //! (Chinese/English with Caps Lock, full/half width, and Chinese/English
-//! punctuation) in a snapshot that the composer renders as fixed-width blocks
-//! on the input box's bottom border.
+//! punctuation) in a snapshot that the composer renders as a full-width
+//! bottom-edge color with left-aligned monochrome width and punctuation marks.
 //!
 //! The indicator is always present while the input is active. Connection
 //! settings can be tuned with `CODEX_IME_HOST`, `CODEX_IME_PORT` (default
@@ -22,10 +22,6 @@ use std::thread;
 use std::time::Duration;
 
 use ratatui::style::Color;
-use ratatui::style::Modifier;
-use ratatui::style::Style;
-use ratatui::text::Line;
-use ratatui::text::Span;
 
 use crate::tui::FrameRequester;
 
@@ -99,74 +95,40 @@ pub(crate) fn snapshot() -> ImeState {
         .unwrap_or_default()
 }
 
-/// The bracketed three-slot status row: `[中/英/A 半/角 。/.]`.
-/// Unknown slots use fixed-width `··` placeholders.
-pub(crate) fn indicator_line(state: ImeState) -> Line<'static> {
-    let marker_style = Style::default().fg(Color::DarkGray);
-    let mut spans = vec![Span::styled("[", marker_style)];
-    for (index, span) in [
-        chinese_english_block(state.mode, state.caps_lock),
-        width_block(state.full_width),
-        punctuation_block(state.punctuation),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        if index > 0 {
-            spans.push(Span::raw(" "));
-        }
-        spans.push(span);
+/// Color of the full composer bottom edge.
+pub(crate) fn line_color(state: ImeState) -> Color {
+    if state.caps_lock {
+        return RGB_A;
     }
-    spans.push(Span::styled("]", marker_style));
-    Line::from(spans)
-}
-
-fn chinese_english_block(mode: Option<ImeMode>, caps_lock: bool) -> Span<'static> {
-    if caps_lock {
-        return colored_block("A ", RGB_A, Color::Black);
-    }
-    match mode {
-        Some(ImeMode::Chinese) => colored_block("中", RGB_ORANGE, Color::Black),
-        Some(ImeMode::English) => colored_block("英", RGB_BLUE, Color::Black),
-        None => dim_block(),
+    match state.mode {
+        Some(ImeMode::Chinese) => RGB_ORANGE,
+        Some(ImeMode::English) => RGB_BLUE,
+        None => RGB_GRAY,
     }
 }
 
-fn width_block(full_width: Option<bool>) -> Span<'static> {
+/// Fixed-width monochrome width marker embedded in the status line.
+pub(crate) fn width_marker(full_width: Option<bool>) -> &'static str {
     match full_width {
-        Some(false) => colored_block("半", RGB_BLUE, Color::Black),
-        Some(true) => colored_block("角", RGB_RED, Color::White),
-        None => dim_block(),
+        Some(false) => "半",
+        Some(true) => "全",
+        None => "? ",
     }
 }
 
-fn punctuation_block(punctuation: Option<ImePunctuation>) -> Span<'static> {
+/// Fixed-width monochrome punctuation marker embedded in the status line.
+pub(crate) fn punctuation_marker(punctuation: Option<ImePunctuation>) -> &'static str {
     match punctuation {
-        Some(ImePunctuation::Chinese) => colored_block("。", RGB_ORANGE, Color::Black),
-        Some(ImePunctuation::English) => colored_block(". ", RGB_BLUE, Color::Black),
-        None => dim_block(),
+        Some(ImePunctuation::Chinese) => "。",
+        Some(ImePunctuation::English) => ". ",
+        None => "? ",
     }
-}
-
-fn colored_block(label: &'static str, background: Color, foreground: Color) -> Span<'static> {
-    Span::styled(
-        label,
-        Style::default()
-            .fg(foreground)
-            .bg(background)
-            .add_modifier(Modifier::BOLD),
-    )
-}
-
-fn dim_block() -> Span<'static> {
-    Span::styled("··", Style::default().fg(Color::Black).bg(RGB_GRAY))
 }
 
 // Skin palette, mirroring the status-bar indicator colors.
 const RGB_ORANGE: Color = Color::Rgb(0xFF, 0x78, 0x00);
 const RGB_BLUE: Color = Color::Rgb(0x00, 0x78, 0xFF);
 const RGB_A: Color = Color::Rgb(0x5A, 0x96, 0xDC);
-const RGB_RED: Color = Color::Rgb(0xDC, 0x28, 0x28);
 const RGB_GRAY: Color = Color::Rgb(0x80, 0x80, 0x80);
 
 /// Parse a `STATE mode=… caps=… width=… punct=… script=… scheme=…` payload.
@@ -305,9 +267,11 @@ mod tests {
     use super::ImeMode;
     use super::ImePunctuation;
     use super::ImeState;
-    use super::indicator_line;
+    use super::line_color;
     use super::parse_event_state_line;
     use super::parse_state;
+    use super::punctuation_marker;
+    use super::width_marker;
     use ratatui::style::Color;
 
     #[test]
@@ -358,93 +322,38 @@ mod tests {
     }
 
     #[test]
-    fn indicator_line_uses_skin_palette() {
-        let state = ImeState {
+    fn line_color_uses_skin_palette_and_caps_priority() {
+        let chinese = ImeState {
             mode: Some(ImeMode::Chinese),
-            caps_lock: false,
-            full_width: Some(false),
-            punctuation: Some(ImePunctuation::Chinese),
+            ..Default::default()
         };
-        let line = indicator_line(state);
-        let labels = line
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect::<Vec<_>>();
-        assert_eq!(labels, ["[", "中", " ", "半", " ", "。", "]"]);
-        assert_eq!(line.width(), 10);
-        assert_eq!(line.spans[0].style.fg, Some(Color::DarkGray));
-        assert_eq!(line.spans[6].style.fg, Some(Color::DarkGray));
-        assert_eq!(line.spans[1].style.bg, Some(Color::Rgb(0xFF, 0x78, 0x00)));
-        assert_eq!(line.spans[3].style.bg, Some(Color::Rgb(0x00, 0x78, 0xFF)));
-        assert_eq!(line.spans[5].style.bg, Some(Color::Rgb(0xFF, 0x78, 0x00)));
-    }
-
-    #[test]
-    fn indicator_line_shows_dim_unknown_blocks() {
-        let line = indicator_line(ImeState::default());
-        let labels = line
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect::<Vec<_>>();
-        assert_eq!(labels, ["[", "··", " ", "··", " ", "··", "]"]);
-        assert_eq!(line.width(), 10);
-        assert_eq!(line.spans[1].style.bg, Some(Color::Rgb(0x80, 0x80, 0x80)));
-    }
-
-    #[test]
-    fn caps_lock_replaces_the_language_slot_with_a() {
-        let state = ImeState {
+        let english = ImeState {
+            mode: Some(ImeMode::English),
+            ..Default::default()
+        };
+        let caps_chinese = ImeState {
             mode: Some(ImeMode::Chinese),
             caps_lock: true,
-            full_width: Some(false),
-            punctuation: Some(ImePunctuation::Chinese),
+            ..Default::default()
         };
-        let line = indicator_line(state);
-        let labels = line
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect::<Vec<_>>();
-        assert_eq!(labels, ["[", "A ", " ", "半", " ", "。", "]"]);
-        assert_eq!(line.width(), 10);
-        assert_eq!(line.spans[1].style.bg, Some(Color::Rgb(0x5A, 0x96, 0xDC)));
-        assert_eq!(line.spans[1].style.fg, Some(Color::Black));
+
+        assert_eq!(line_color(chinese), Color::Rgb(0xFF, 0x78, 0x00));
+        assert_eq!(line_color(english), Color::Rgb(0x00, 0x78, 0xFF));
+        assert_eq!(line_color(caps_chinese), Color::Rgb(0x5A, 0x96, 0xDC));
+        assert_eq!(
+            line_color(ImeState::default()),
+            Color::Rgb(0x80, 0x80, 0x80)
+        );
     }
 
     #[test]
-    fn partial_state_keeps_unknown_slots_visible() {
-        let state = ImeState {
-            mode: Some(ImeMode::English),
-            caps_lock: false,
-            full_width: None,
-            punctuation: Some(ImePunctuation::English),
-        };
-        let line = indicator_line(state);
-        let labels = line
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect::<Vec<_>>();
-        assert_eq!(labels, ["[", "英", " ", "··", " ", ". ", "]"]);
-        assert_eq!(line.width(), 10);
-    }
+    fn markers_encode_width_punctuation_and_unknown_values() {
+        assert_eq!(width_marker(Some(false)), "半");
+        assert_eq!(width_marker(Some(true)), "全");
+        assert_eq!(width_marker(None), "? ");
 
-    #[test]
-    fn maps_full_width_and_english_punctuation_to_the_palette() {
-        let line = indicator_line(ImeState {
-            mode: Some(ImeMode::English),
-            caps_lock: false,
-            full_width: Some(true),
-            punctuation: Some(ImePunctuation::English),
-        });
-        assert_eq!(line.spans[1].content.as_ref(), "英");
-        assert_eq!(line.spans[3].content.as_ref(), "角");
-        assert_eq!(line.spans[5].content.as_ref(), ". ");
-        assert_eq!(line.width(), 10);
-        assert_eq!(line.spans[3].style.bg, Some(Color::Rgb(0xDC, 0x28, 0x28)));
-        assert_eq!(line.spans[3].style.fg, Some(Color::White));
-        assert_eq!(line.spans[5].style.bg, Some(Color::Rgb(0x00, 0x78, 0xFF)));
+        assert_eq!(punctuation_marker(Some(ImePunctuation::Chinese)), "。");
+        assert_eq!(punctuation_marker(Some(ImePunctuation::English)), ". ");
+        assert_eq!(punctuation_marker(None), "? ");
     }
 }
