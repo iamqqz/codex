@@ -6,7 +6,7 @@
 | 文档性质 | 问题分析、变更设计与验证记录 |
 | 记录日期 | 2026-12-22 |
 | 关联需求 | `QINT-IME-001` |
-| 外部依赖 | 法桥（faqiao / ime-qiao）；本文只记录问题，不修改法桥 |
+| 外部依赖 | 法桥（faqiao / ime-qiao）；法桥侧修复见第 7 节（法桥仓库 `874ffbe`） |
 
 ## 1. 结论
 
@@ -206,8 +206,34 @@ punct=en -> .
 
 ## 6. 遗留问题与边界
 
-- 法桥代码未修改；其状态采集问题需在法桥侧按第 3 节修复。
-- 法桥修复前，Codex 如实显示法桥上报值或 `unknown`，不通过猜测修正状态。
-- 法桥修复后需在搜狗输入法下完成实机验收：Caps Lock 连续保持、无 Shift 时全半角即时更新、
-  中英文标点与实际一致、读取失败显示 `unknown`。
+- 法桥侧修复已完成（2026-12-22，见第 7 节）；Codex 始终如实显示法桥上报值或 `unknown`，
+  不通过猜测修正状态。
+- 中英文标点当前仍为 `unknown`：独立进程读不到前台线程的 TSF 全局 compartment，皮肤状态栏
+  也没有中英文标点指示位；需要新增可信状态源（例如皮肤状态栏加入中英标点指示位）后再校准。
+- 全半角在搜狗状态栏可见时由取色获得即时值；状态栏不可见时回退 IMM32 兼容位，搜狗 TSF 下
+  仍可能滞后。需在搜狗输入法下按上述条件完成实机验收。
 - 本记录的结论不进入规格书正文；规格书只保留 `QINT-IME-001` 的需求和验收条件。
+
+## 7. 法桥侧修复记录（2026-12-22）
+
+法桥仓库 `E:\entrust\IME_Qiao` 提交 `874ffbe`（gitcode `master`），三机部署同版
+`faqiao.exe`（MD5 `5DCA816B412BC4AD1DB065403058D5E8`）。
+
+- **Caps Lock**：改用 `GetKeyState(VK_CAPITAL) & 1` 持久翻转态。实机切一次 →
+  `STATE caps=on` 持续保持；切回 → `caps=off`（原 `GetAsyncKeyState` 方案实测开启后仍读
+  `false`，一次性锁存位不可靠）。
+- **unknown 语义**：`ImeState` 改为字符串字段（`mode/width/punct` 可为 `unknown`）。
+  `IMC_GETOPENSTATUS` 失败即短路、不再查询 conversion mode；查询失败/超时/不可判定时逐字段
+  上报 `unknown`，不再合成 `en`、`half`、`en`。
+- **全半角**：优先对搜狗状态栏 `quan_ban` 指示条取色；状态栏不可见时回退 IMM32
+  `IME_CMODE_FULLSHAPE`。`env.ini` 仅用于状态栏位置/尺寸，30 s 缓存；取色按 50 ms 节流，
+  避免 10 ms 突发轮询反复枚举窗口。
+- **中英文标点**：移除 `IME_CMODE_SYMBOL` 到 `punct=cn/en` 的映射，恒上报 `unknown`。
+  实证：法桥进程内 `TF_CreateThreadMgr` + `GetGlobalCompartment` 可成功创建，但
+  `GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION` 的 `GetValue` 返回 `S_FALSE` /
+  `VT_EMPTY`（compartment 属于持有输入焦点的线程的 TSM，跨进程读不到）；皮肤状态栏无
+  `biaodian` 指示条，因此暂无可靠来源。
+- **轮询阻塞与触发键**：状态轮询单次 `SendMessageTimeout` 上限 500 ms → 100 ms；默认触发键
+  增加 `ctrl+.`（中英标点切换，仅作立即唤醒），`shift+space` 已在列表中。
+- **三机回环验证**（P15 / wkwj / wkpc）：`PING→PONG`，`STATE` 均返回
+  `punct=unknown script=unknown scheme=unknown`，`mode/width` 正常。
