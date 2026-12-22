@@ -8,7 +8,7 @@
 | 当前状态 | 生效 |
 | 已核对基线 | 官方 `rust-v0.179.0`；`codex-qqz-0.179.0-qqz5-20261221.zip`（SHA-256 `68C2CBB62E07635DE337D95E958CDBD6E1EC076C508D9EF1419D7C27E7B3F709`），源码提交 `bacb0464bb` |
 | 后续基线 | 0.180 及更高版本只有在完成移植、回归验证和包内验收后，才可标为“已核对” |
-| 最后核对日期 | 2026-12-21 |
+| 最后核对日期 | 2026-12-22 |
 
 ## 1. 文档目的
 
@@ -178,13 +178,13 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 - `codex-rs/tui/src/bottom_pane/chat_composer.rs`
 - `codex-rs/tui/src/bottom_pane/textarea.rs`
 
-### QINT-IME-001：输入框底边显示输入法状态色块
+### QINT-IME-001：输入框底边显示输入法状态线
 
 **目的**
 
 用户输入时不必移开视线即可看到当前有效的输入法状态（中英/大写锁定、全半角、中英标点），
-色块颜色与搜狗皮肤状态栏一致。简繁和全双拼暂不显示；协议中的 `script`、`scheme` 字段保留，
-当前恒为 `unknown`。状态由本机法桥（faqiao / ime-qiao）守护进程通过 IPC 提供。
+状态线颜色与搜狗皮肤状态栏一致。简繁和全双拼暂不显示；协议中的 `script`、`scheme` 字段
+保留，当前恒为 `unknown`。状态由本机法桥（faqiao / ime-qiao）守护进程通过 IPC 提供。
 
 **必须保持的行为**
 
@@ -193,28 +193,37 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 - 通过法桥 `SUB` 订阅 `EVENT STATE`，解析
   `STATE mode=… caps=… width=… punct=… script=… scheme=…` 载荷；无法解析或字段为
   `unknown` 时按未知处理，不得阻塞界面。当前仅显示 `mode`、`caps`、`width`、`punct`。
-- 输入框聚焦且可输入时，在输入框底边边框线上绘制 `[中/英/A 半/角 。/.]`，不额外
-  占用行。状态条从输入框左侧约 1/4 宽度处开始靠左显示，不居中；方括号使用中性暗色，
-  只负责标示输入法状态范围，不显示 `IME` 等文字。
-- 三个状态位各占两个终端列，顺序固定为 `中/英/A`、`半/角`、`。/.`。
-  Caps Lock 开启时第一格显示 `A `，优先级高于中/英；关闭时显示 `中` 或 `英`。
-- 中文标点用 `。` 表示 `punct=cn`，英文标点用 `. ` 表示 `punct=en`。色块颜色与皮肤
-  状态栏一致：中文与中文标点橙 `#FF7800`、英文/半角/英文标点蓝 `#0078FF`、大写浅蓝
-  `#5A96DC`、全角红 `#DC2828`；字色按对比度选黑或白；未知状态显示固定两列的灰底 `··`。
-- 尚未收到状态、法桥未启动或连接断开时，状态条保持为 `[·· ·· ··]`，不得隐藏或保留过期
-  状态；部分字段未知时只替换对应位置。
-- 窄屏时状态条在不覆盖左右边框角、不截断方括号和状态块的前提下向左收紧；输入框失焦、
-  输入被禁用或宽度不足 12 列时不显示。
+- 输入框聚焦且可输入时，直接使用输入框底边作为状态线，不额外占用行；去掉 `[`、`]`、
+  彩色背景块和 `中/英/A` 文字块。
+- 整条底边线颜色表示中英和大写锁定：
+  - 中文 `mode=zh`：橙色 `#FF7800`；
+  - 英文 `mode=en`：蓝色 `#0078FF`；
+  - Caps Lock `caps=on`：浅蓝色 `#5A96DC`，优先级高于中/英；
+  - 模式未知或法桥无状态：中性灰 `#808080`。
+- 全角/半角和中英标点使用不带颜色背景的字符标志，固定从输入框底边左侧开始排列；
+  在横线左侧先保留 1 个 `─` 单元格，不再按 1/4 宽度定位，也不居中。
+- 两个非颜色标志各占两个终端列：全角/半角为 `全`/`半`，中英文标点为 `。`/`. `，
+  未知值为 `? `；标志之间保留 1 个空格，标志后保留 1 个过渡空格再继续绘制底边线。
+  标志单元格使用终端默认前景色和背景色，不继承整条底边线的颜色。
+- 尚未收到状态、法桥未启动或连接断开时，整条底边线显示中性灰，两个标志均显示 `? `，
+  不得隐藏或保留过期状态；部分字段未知时只替换对应标志。
+- 输入框使用完整边框时，保留左右边框角 `└`、`┘`，只将两个角之间的横线段绘制为状态线；
+  普通输入框使用整条底边。
+- 输入框失焦或输入被禁用时不显示状态线。窄终端下优先保留整条底边线颜色；宽度不足以完整
+  放置两个标志时隐藏标志，不得截断字符。
 - 守护进程不可用、连接断开时不得阻塞编辑器：短超时连接、自动重试；状态或连接变化必须
   主动请求重绘，不依赖键盘输入触发。
 - 不改变 `GET`/`SET`/`EVENT MODE` 旧协议与 Vim 输入法同步（QINT-VIM-001）的行为。
+- 法桥字段来源或映射错误由法桥侧修复，Codex 不根据猜测修正状态值。
 
 **验收条件**
 
-- 单元测试覆盖 `STATE` 载荷解析（含 `unknown` 字段与畸形输入）、方括号、固定两列宽度、
-  `中/英/A` 映射、占位符、色块颜色、底边 1/4 位置、边框角保留和窄屏隐藏。
-- Windows 实测：法桥未启动时显示 `[·· ·· ··]`；法桥运行后三个色块按上述颜色与文字
-  更新；切换中英、全半角、中英标点和 Caps Lock 后自动重绘；法桥退出后恢复未知占位。
+- 单元测试覆盖 `STATE` 载荷解析（含 `unknown` 字段与畸形输入）、整线颜色、Caps Lock
+  优先级、`半`/`全` 与 `。`/`.` 映射、`? ` 未知标志、靠左排列、边框角保留、窄屏退化和
+  失焦/禁用隐藏。
+- Windows 实测：法桥未启动时显示中性灰线和 `? ` 标志；法桥运行后整条底边线按中英/Caps
+  配色更新，非颜色标志靠左显示；切换中英、全半角、中英标点和 Caps Lock 后自动重绘；
+  法桥退出后恢复未知显示。
 - 法桥协议回环验证：`PING→PONG`、`HELLO→OK ime-qiao 1`、`GET→MODE zh/en`、
   `STATE→STATE …`、`SUB→OK + EVENT MODE + EVENT STATE`、`QUIT→BYE`。
 
@@ -222,6 +231,8 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 
 - `codex-rs/tui/src/ime_status.rs`
 - `codex-rs/tui/src/bottom_pane/chat_composer.rs`
+- `mh_docs/Codex输入法状态条设计说明.md`
+- `mh_docs/法桥输入法状态采集问题说明.md`
 
 ### QINT-EDITOR-001：Windows 外部编辑器的特殊键可用
 
@@ -404,7 +415,7 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | Windows 外部编辑器交接 | 是 | TUI 控制台输入管理 |
 | 更新提示默认跳过 | 是 | TUI |
 | 会话持有者与项目过滤 | 是 | app-server、协议与 TUI |
-| 输入法状态色块 | 是 | TUI，始终启用 |
+| 输入法状态线 | 是 | TUI，始终启用 |
 | qqz 版本和构建溯源 | 是 | 二进制版本与包元数据 |
 | 稳定构建、预览、部署脚本 | 否 | 仓库工具 |
 | Codex 远程路由和 app-server 服务配置 | 否 | `mh_tools/codex-fleet/` |
@@ -433,7 +444,7 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | `QINT-UPDATE-001` | 否 | 适配移植 | `codex-rs/tui/src/update_prompt.rs` | 默认跳过更新 1/1 通过 | 只有明确选择更新才执行安装 |
 | `QINT-SESSION-001` | 否 | 适配移植 | `codex-rs/app-server/src/session_open.rs`、`codex-rs/tui/src/app/agent_center/` | 文件锁与占用者 3/3 通过；`@` / `×` 源码已实现并完成聚焦测试 | qqz5 包已包含 `@` / `×` 新标记，待包内目测验收 |
 | `QINT-AGENTS-001` | 否 | 适配移植 | `codex-rs/tui/src/app/agents_overview_view.rs`、`codex-rs/tui/src/app/agent_center/` | 当前项目过滤 1/1 通过 | 保留分组与计数一致性 |
-| `QINT-IME-001` | 否 | 新增 | `codex-rs/tui/src/ime_status.rs`、`codex-rs/tui/src/bottom_pane/chat_composer.rs` | `cargo test --locked -p codex-tui --lib ime_status` 10/10 通过；`cargo check --locked -p codex-tui -p codex-cli` 通过；qqz5 已打包并发布本地 `codexp` 预览且验证版本输出 | 实机三格状态切换与断线占位待法桥更新后目测验收 |
+| `QINT-IME-001` | 否 | 新增 | `codex-rs/tui/src/ime_status.rs`、`codex-rs/tui/src/bottom_pane/chat_composer.rs` | `cargo check --locked -p codex-tui -p codex-cli` 通过；`cargo test --locked -p codex-tui --lib ime_status` 9/9 通过；整条底边线配色与靠左非颜色标志已实现 | 法桥状态源问题见《法桥输入法状态采集问题说明》；待法桥修复后实机验收，待下次打包 |
 | `QINT-RELEASE-001` | 否 | 适配移植 | `scripts/build-codex-stable-release.ps1`、`scripts/update-codex-stable.ps1` | 包版本、二进制版本、哈希与源码提交一致；ZIP SHA-256 为 `68C2CBB62E07635DE337D95E958CDBD6E1EC076C508D9EF1419D7C27E7B3F709` | 包内本地修改清单已覆盖本表全部随包功能 |
 | `QINT-RELEASE-002` | 否 | 适配移植 | `scripts/publish-codex-preview.ps1`、`scripts/update-codex-stable.ps1` | 本地与 wkpc 的 `codexp` 均为 qqz4；两边新终端环境的非预览 `codex` 均保持 0.177.4（qqz2） | ZIP 与 provenance 已上传百度网盘 `/apps/HalvyetHub/codex_qqz` 并回读大小一致 |
 | `QINT-FLEET-001` | 否 | 适配移植 | `mh_tools/codex-fleet/` | 既有工具与脚本完整保留；本轮未改服务配置 | 不属于 Codex ZIP |
@@ -460,3 +471,4 @@ Windows 上模型有时会把 PowerShell 语法或 Windows 原生命令错误地
 | 2026-12-21 | QINT-IME-001 通过 wkwj 编译调测（5/5）；打包 `codex-qqz-0.179.0-qqz3-20261220.zip`（功能标识 `elevatedutf8-bashguard-vimime-imestatus`），三机发布 codexp 预览并验证版本 |
 | 2026-12-21 | QINT-IME-001 按最终设计改为始终启用、独立状态行、固定两列状态位与断线占位；IME 专项 9/9 通过；打包 `codex-qqz-0.179.0-qqz4-20261221.zip`（SHA-256 `47C1E59E6ACEB097470AAA5B4809ABAF29BB82F861DE7B73CFF5B8E3C70092D4`），发布本地与 wkpc 预览并上传网盘 |
 | 2026-12-21 | QINT-IME-001 调整到输入框底边 1/4 宽度处，显示 `中/英/A`、`半/角`、`。/.` 三格；`script`、`scheme` 保留但不显示；IME 专项 10/10 通过；打包 `codex-qqz-0.179.0-qqz5-20261221.zip`（SHA-256 `68C2CBB62E07635DE337D95E958CDBD6E1EC076C508D9EF1419D7C27E7B3F709`）并发布本地预览 |
+| 2026-12-22 | QINT-IME-001 重做为整条底边线配色表示中/英/A，全半角与中英文标点改为靠左的非颜色字符；新增 `Codex输入法状态条设计说明.md` 和 `法桥输入法状态采集问题说明.md`；IME 专项 9/9 通过，法桥问题仅记录不修改 |
